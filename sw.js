@@ -46,6 +46,14 @@ async function prepare() {
 }
 
 self.addEventListener('install', (e) => e.waitUntil(prepare()))
+// Only the explicit updater can activate a verified replacement while another tab is open.
+// A background check must never reload a camera session or an unsaved photo.
+self.addEventListener('message', (e) => {
+  if (e.data?.type !== 'activate-release' || e.data.id !== release.id) return
+  if (e.source?.type !== 'window' || e.origin !== self.location.origin) return
+  if (new URL(e.source.url).pathname !== '/update.html') return
+  e.waitUntil(self.skipWaiting())
+})
 self.addEventListener('activate', (e) =>
   e.waitUntil(
     (async () => {

@@ -13,7 +13,9 @@ UtilVision pairs a display detector with one of two digit readers. The entire pi
 
 Photos and predictions stay in memory on this device. The app has no upload endpoint or analytics. Clearing site data removes saved models. The browser can also evict them when storage is low. Use **Manage downloads** to check status, repair or remove a model.
 
-Already have Lite? Open the app online to let the update finish, close all UtilVision tabs and reopen it. The updater fetches only the new reader weights for a verified Lite installation and reuses the detector and runtime. The app tests Tiny on a local example before retiring Lite. An existing Full installation stays available.
+If your phone still shows **Download Lite**, open [Update UtilVision](https://utilvision.vercel.app/update.html) online in the same browser. It checks the current production build and opens the updated reader. Refresh any older tabs when you are done with the photos in them. No site data needs to be cleared. You can also use **Manage downloads → Check for updates** in the current app.
+
+A verified Lite install downloads just the new reader weights and reuses the detector and runtime. The app tests Tiny on a local example before retiring Lite. An existing Full installation stays available.
 
 ## Models
 

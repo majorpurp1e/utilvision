@@ -154,6 +154,13 @@ async function remove(index) {
 async function verify() {
   await open()
   assert.equal(await text('#runText'), 'Download Tiny')
+  assert.equal(await page.locator('#newVersion').isVisible(), false)
+  await click('#manage')
+  await click('#storage a[href="/update.html"]')
+  await page.waitForURL(origin + '/#models')
+  await ready()
+  assert.equal(await text('#runText'), 'Download Tiny')
+  assert.equal(await page.locator('#newVersion').isVisible(), false)
   await page.evaluate(async () => {
     await caches.open('utilvision-models-v2')
   })

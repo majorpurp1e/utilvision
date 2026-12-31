@@ -23,7 +23,9 @@ export function template(page, about) {
         code +
         '">GitHub{{ArrowUpRight}}</a><a href="' +
         hub +
-        '">Hugging Face{{ArrowUpRight}}</a></div></div></header>'
+        '">Hugging Face{{ArrowUpRight}}</a></div></div></header>' +
+        '<div id="newVersion" class="wrap" role="status" hidden>' +
+        '<span>A reader update is ready.</span><a href="/update.html">Update now {{RefreshCw}}</a></div>'
     )
     .replace(
       '<!--END-->',

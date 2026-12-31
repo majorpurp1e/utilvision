@@ -44,7 +44,7 @@ function compile(path) {
   )
   put(path, page)
 }
-for (const file of ['index.html', 'about.html']) compile(file)
+for (const file of ['index.html', 'about.html', 'update.html']) compile(file)
 for (const file of [
   'benchmark.json',
   'camera.js',
@@ -59,7 +59,8 @@ for (const file of [
   'site.webmanifest',
   'storage.js',
   'story.css',
-  'story.js'
+  'story.js',
+  'update.js'
 ])
   copy('src/' + file)
 const credits = [
@@ -102,6 +103,8 @@ const release = {
   version: '2.1', revision, previousLite, files
 }
 const json = JSON.stringify(release)
+// This live version check must stay outside the offline manifest, including on future releases.
+writeFileSync('dist/current.json', JSON.stringify({ id: release.id }))
 writeFileSync('dist/release.json', json)
 writeFileSync('dist/sw.js', 'const release=' + json + '\n' + worker)
 console.log('Built ' + release.id + ' with ' + Object.keys(files).length + ' files')

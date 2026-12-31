@@ -509,7 +509,29 @@ dialog {
 #manage {
   margin-right: -8px;
 }
+#newVersion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  padding: 6px 16px;
+  border-radius: 12px;
+  background: var(--mint);
+  border: 1px solid #c4dccd;
+  color: var(--pine);
+  font-size: 14px;
+  margin-top: 14px;
+}
+#newVersion a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  gap: 8px;
+  font-weight: 650;
+}
 #models[role='group'] {
+  scroll-margin-top: 78px;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 11px;

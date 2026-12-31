@@ -31,6 +31,30 @@ function upgrade(keys, broken = false) {
   return { store, fetched, stage }
 }
 
+test('only the same-origin update page can activate the matching release', async () => {
+  const listeners = {}
+  let activations = 0
+  runInNewContext(sw, {
+    URL,
+    self: {
+      location: { origin },
+      addEventListener: (type, fn) => (listeners[type] = fn),
+      skipWaiting: async () => { activations++ }
+    }
+  })
+  const request = {
+    origin, source: { type: 'window', url: origin + '/update.html' },
+    data: { type: 'activate-release', id: release.id },
+    waitUntil: (p) => p
+  }
+  listeners.message({ ...request, data: { ...request.data, id: 'previous' } })
+  listeners.message({ ...request, source: { type: 'window', url: origin + '/' } })
+  listeners.message({ ...request, origin: 'https://elsewhere.example' })
+  assert.equal(activations, 0)
+  listeners.message(request)
+  assert.equal(activations, 1)
+})
+
 test('stage only the missing Tiny weights for an installed Lite reader', async () => {
   const { store, fetched, stage } = upgrade([lite, checked])
   await stage()

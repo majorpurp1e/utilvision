@@ -5,12 +5,34 @@ let release
 export const formatSize = (n) => (n / (1024 * 1024)).toFixed(1) + ' MiB'
 export const version = () => release.id
 
+function watchUpdates(reg) {
+  const notice = document.getElementById('newVersion')
+  const show = () => { notice.hidden = false }
+  const watch = () => {
+    if (reg.waiting) show()
+    const next = reg.installing
+    next?.addEventListener('statechange', () => {
+      if (next.state === 'installed') show()
+    })
+  }
+  const check = () => {
+    if (navigator.onLine && !reg.installing) reg.update().catch(() => {})
+  }
+  reg.addEventListener('updatefound', watch)
+  navigator.serviceWorker.addEventListener('controllerchange', show)
+  window.addEventListener('online', check)
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) check()
+  })
+  watch()
+  check()
+}
+
 export async function connect() {
   if (!navigator.serviceWorker || !window.isSecureContext || !window.caches)
     throw Error('Open this site over HTTPS in a browser with offline storage enabled.')
   let reg = await navigator.serviceWorker.getRegistration('/')
   if (!reg?.active) reg = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
-  else if (navigator.onLine) reg.update().catch(() => {})
   if (!navigator.serviceWorker.controller) {
     await new Promise((resolve, reject) => {
       const done = () => {
@@ -36,6 +58,7 @@ export async function connect() {
       }
     })
   }
+  watchUpdates(reg)
   const r = await fetch('/release.json')
   if (!r.ok) throw Error('Missing release manifest')
   release = await r.json()

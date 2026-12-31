@@ -16,7 +16,7 @@ test('all published assets match the embedded offline manifest', () => {
     assert.equal(payload.length, size)
     assert.equal(createHash('sha256').update(payload).digest('hex'), sha)
   }
-  for (const file of ['index.html', 'about.html']) {
+  for (const file of ['index.html', 'about.html', 'update.html']) {
     const html = read(file).toString()
     assert.doesNotMatch(html, /<!--(TOP|COMMON|END)-->|{{|<script[^>]+src="https?:/)
     for (const [, key] of html.matchAll(/(?:href|src)="(\/[^"#?]+)(?:#[^"]*)?"/g))
@@ -24,6 +24,15 @@ test('all published assets match the embedded offline manifest', () => {
   }
   assert.equal(Object.keys(release.files).filter((p) => p.startsWith('/examples/')).length, 4)
   assert.equal(Object.keys(release.files).filter((p) => p.startsWith('/weights/')).length, 3)
+})
+test('the update page can check production independently of the offline shell', () => {
+  assert.equal(JSON.parse(read('current.json')).id, release.id)
+  assert.ok(!release.files['/current.json'])
+  assert.ok(release.files['/update.html'])
+  assert.ok(release.files['/src/update.js'])
+  for (const path of ['index.html', 'about.html']) {
+    assert.match(read(path).toString(), /href="\/update\.html"/)
+  }
 })
 test('only Tiny and Full are offered, with matching sizes and pinned downloads', () => {
   const weights = Object.keys(release.files).filter((p) => p.startsWith('/weights/')).sort()

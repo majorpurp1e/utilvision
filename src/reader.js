@@ -70,7 +70,7 @@ function refresh() {
   $('statusBtn').classList.toggle('online', !!ready)
   $('modelDetail').textContent =
     model === 'tiny' ? 'Compact reader for everyday scans.' : 'Our strongest model on development photos.'
-  $('size').textContent = ready ? 'Saved · v2.1' : info ? formatSize(info.bytes) : ''
+  $('size').textContent = ready ? 'Saved · v2.2' : info ? formatSize(info.bytes) : ''
   $('runText').textContent = !info
     ? 'Preparing…'
     : cancel
@@ -214,7 +214,7 @@ function show(data, image) {
     (data.confidence < 0.9 || data.route === 'confirmed_digits' || (example && example[2] !== reading))
   $('reading').textContent = reading || '—'
   $('copy').disabled = !reading
-  $('resultModel').textContent = nameOf(data.model) + ' · v2.1'
+  $('resultModel').textContent = nameOf(data.model) + ' · v2.2'
   $('resultTitle').textContent = reading
     ? uncertain
       ? 'Check reading'

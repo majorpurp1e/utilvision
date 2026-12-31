@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { unpack, graphs } from '../src/graphs.js'
 
 const read = (path) => readFileSync('dist/' + path)
 const release = JSON.parse(read('release.json'))
@@ -36,21 +37,47 @@ test('the update page can check production independently of the offline shell', 
 })
 test('only Tiny and Full are offered, with matching sizes and pinned downloads', () => {
   const weights = Object.keys(release.files).filter((p) => p.startsWith('/weights/')).sort()
-  assert.deepEqual(weights, ['/weights/display.onnx', '/weights/full.onnx', '/weights/tiny.onnx'])
+  assert.deepEqual(weights, ['/weights/display.uvp', '/weights/full.ort', '/weights/tiny.uvp'])
+  assert.deepEqual(release.graphs, graphs)
   const page = read('about.html').toString()
   const form = read('index.html').toString()
   assert.deepEqual([...form.matchAll(/data-model="(\w+)"/g)].map((m) => m[1]), ['tiny', 'full'])
   assert.doesNotMatch(page, /lite\.onnx/i)
-  for (const path of weights) {
-    const url = '/resolve/' + release.revision + '/v' + release.version + '/' + path.split('/').pop()
+  for (const [path, meta] of Object.entries(release.sources)) {
+    const url = '/resolve/' + release.revision + '/v' + release.modelVersion + '/' + path.split('/').pop()
     assert.ok(page.includes(url + '?download=true'), url)
+    assert.equal(createHash('sha256').update(read(path)).digest('hex'), meta.sha)
+    assert.equal(read(path).length, meta.size)
   }
   const { detector, Lite, Tiny } = JSON.parse(read('src/benchmark.json')).modelBytes
-  assert.equal(detector, release.files['/weights/display.onnx'].size)
-  assert.equal(Tiny, release.files['/weights/tiny.onnx'].size)
+  assert.equal(detector, release.sources['/weights/display.onnx'].size)
+  assert.equal(Tiny, release.sources['/weights/tiny.onnx'].size)
   const previous = read('weights/lite.onnx')
   assert.equal(Lite, previous.length)
-  assert.equal(createHash('sha256').update(previous).digest('hex'), release.previousLite)
+  assert.equal(createHash('sha256').update(previous).digest('hex'), release.previous.readers.lite)
+  const runtime = Object.entries(release.files).filter(([key]) => key.startsWith('/ort/'))
+  const size = runtime.reduce((n, [, file]) => n + file.size, 0)
+  const total = (profile) => release.files[graphs.display].size + release.files[graphs[profile]].size
+  const { tinyInstallBytes } = JSON.parse(read('src/benchmark.json'))
+  assert.deepEqual(tinyInstallBytes.at(-1), ['v' + release.version, size, total('tiny')])
+  for (const profile of ['tiny', 'full']) {
+    const mib = ((total(profile) + size) / 1048576).toFixed(2)
+    assert.ok(page.includes('<td>' + mib + ' MiB</td>'))
+  }
+})
+test('packed tensors restore the original optimized detector and reader byte for byte', () => {
+  const expected = {
+    display: '9b8f578d69de6fcc3876ecf4d2e18723450b102a54454a0837c3b1054a2712cf',
+    tiny: 'c2329147112327acfc673aeb9e2da7a011d266f920f2e00da6e8bd4ee20a80aa'
+  }
+  for (const [model, sha] of Object.entries(expected)) {
+    const buffer = Uint8Array.from(read(graphs[model])).buffer
+    assert.equal(createHash('sha256').update(unpack(buffer)).digest('hex'), sha)
+    assert.throws(() => unpack(buffer.slice(0, -1)), /Truncated|Malformed/)
+    new DataView(buffer).setUint32(12, 1, true)
+    assert.throws(() => unpack(buffer), /Malformed/)
+  }
+  assert.throws(() => unpack(new ArrayBuffer(12)), /Invalid/)
 })
 test('every chart keeps unread cases in the same denominator', () => {
   const data = JSON.parse(read('src/benchmark.json'))

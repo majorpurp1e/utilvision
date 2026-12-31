@@ -1,18 +1,26 @@
 import * as ort from '/ort/ort.wasm.min.mjs'
 import { recognize } from './pipeline.js'
 import { fromRGBA } from './pixels.js'
+import { graphs, unpack } from './graphs.js'
 
-ort.env.wasm.wasmPaths = new URL('/ort/', self.location.origin).href
+ort.env.wasm.wasmPaths = new URL('/ort/reduced/', self.location.origin).href
 ort.env.wasm.numThreads = self.crossOriginIsolated && navigator.hardwareConcurrency >= 4 ? 2 : 1
 ort.env.wasm.proxy = false
 ort.env.logLevel = 'error'
 
 let detector, reader, profile
-const session = (file) =>
-  ort.InferenceSession.create('/weights/' + file + '.onnx', {
+async function session(file) {
+  const path = graphs[file]
+  const response = await fetch(path)
+  if (!response.ok) throw Error('Download the model before scanning.')
+  const buffer = await response.arrayBuffer()
+  const bytes = path.endsWith('.uvp') ? unpack(buffer) : new Uint8Array(buffer)
+  // These ORT graphs were optimized ahead of time for the reduced WASM build.
+  return ort.InferenceSession.create(bytes, {
     executionProviders: ['wasm'],
-    graphOptimizationLevel: 'all'
+    graphOptimizationLevel: 'disabled'
   })
+}
 function forward(net, shape) {
   return async (data) => {
     const tensor = new ort.Tensor('float32', data, shape)

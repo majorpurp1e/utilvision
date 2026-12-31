@@ -4,7 +4,8 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as lucide from 'lucide'
 import { template } from './chrome.mjs'
-import { revision, hashes, verifyHub } from './models.mjs'
+import { revision, hashes, browserFiles, verifyHub } from './models.mjs'
+import { graphs } from '../src/graphs.js'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 process.chdir(root)
@@ -48,6 +49,7 @@ for (const file of ['index.html', 'about.html', 'update.html']) compile(file)
 for (const file of [
   'benchmark.json',
   'camera.js',
+  'graphs.js',
   'icon-192.png',
   'icon-512.png',
   'inference.worker.js',
@@ -77,31 +79,47 @@ put(
     .join('\n\n')
 )
 for (const file of ['glare', 'indoor', 'round', 'breaker']) copy('examples/' + file + '.png')
-for (const file of ['ort.wasm.min.mjs', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm'])
-  copy('ort/' + file, 'node_modules/onnxruntime-web/dist/' + file)
+const ort = 'node_modules/onnxruntime-web/dist/'
+copy('ort/ort.wasm.min.mjs', ort + 'ort.wasm.min.mjs')
+for (const [file, sha] of Object.entries(browserFiles)) {
+  const dest = file.replace(/^runtime\//, 'ort/reduced/')
+  copy(dest, file)
+  if (files['/' + dest].sha !== sha) throw Error('Unexpected browser asset ' + file)
+}
 for (const [key, pkg] of Object.entries({ body: 'dm-sans', heading: 'space-grotesk' }))
   copy(
     'fonts/' + key + '.woff2',
     'node_modules/@fontsource-variable/' + pkg + '/files/' + pkg + '-latin-wght-normal.woff2'
   )
 copy('fonts/mono.woff2', 'node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2')
+// Keep old URLs functional for open tabs, outside the v2.2 offline manifest.
+const sources = {}
 for (const [k, hash] of Object.entries(hashes)) {
-  const file = 'weights/' + k + '.onnx'
-  copy(file)
-  if (files['/' + file].sha !== hash) throw Error('Unexpected model ' + k)
+  const path = '/weights/' + k + '.onnx'
+  const data = readFileSync('.' + path)
+  if (digest(data) !== hash) throw Error('Unexpected source model ' + k)
+  sources[path] = { size: data.length, sha: hash }
+  writeFileSync('dist' + path, data)
 }
-if (process.env.VERCEL === '1' || process.argv.includes('--verify-hub')) await verifyHub(files)
-// An already-open v2.0 tab can still request its own pinned file during the transition.
-// Keep it outside the current manifest, selector and offline downloads.
-const previousLite = '0da94021fb33310b53f471caa5133252e4523bb5cb05cc2060caa942971c9394'
-const legacy = readFileSync('compatibility/lite.onnx')
-if (digest(legacy) !== previousLite) throw Error('Unexpected v2.0 compatibility file')
-writeFileSync('dist/weights/lite.onnx', legacy)
+if (process.env.VERCEL === '1' || process.argv.includes('--verify-hub')) await verifyHub(sources)
+const previous = {
+  readers: {
+    lite: '0da94021fb33310b53f471caa5133252e4523bb5cb05cc2060caa942971c9394',
+    tiny: hashes.tiny, full: hashes.full
+  },
+  shared: [hashes.display]
+}
+const lite = readFileSync('compatibility/lite.onnx')
+if (digest(lite) !== previous.readers.lite) throw Error('Unexpected v2.0 compatibility file')
+writeFileSync('dist/weights/lite.onnx', lite)
+for (const file of ['ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']) {
+  const data = readFileSync(ort + file)
+  previous.shared.push(digest(data))
+  writeFileSync('dist/ort/' + file, data)
+}
 const worker = readFileSync('sw.js', 'utf8')
-const release = {
-  id: digest(JSON.stringify(files) + worker + revision + previousLite).slice(0, 12),
-  version: '2.1', revision, previousLite, files
-}
+const metadata = { version: '2.2', modelVersion: '2.1', revision, sources, graphs, previous, files }
+const release = { id: digest(JSON.stringify(metadata) + worker).slice(0, 12), ...metadata }
 const json = JSON.stringify(release)
 // This live version check must stay outside the offline manifest, including on future releases.
 writeFileSync('dist/current.json', JSON.stringify({ id: release.id }))

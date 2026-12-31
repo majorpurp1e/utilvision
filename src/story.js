@@ -71,25 +71,30 @@ for (const key of ['crops', 'readers']) {
   }
   chart.parentNode.append(detail)
 }
-const { detector, Lite, Tiny } = data.modelBytes
-const total = detector + Lite
-const mb = (bytes) => (bytes / 1e6).toFixed(2) + ' MB'
-for (const [name, bytes] of [['Lite', Lite], ['Tiny', Tiny]]) {
-  const row = document.createElement('div')
-  row.className = 'plotRow'
-  const label = document.createElement('span')
-  label.textContent = name
-  const bar = document.createElement('div')
-  bar.setAttribute('role', 'img')
-  bar.setAttribute('aria-label', 'Detector ' + mb(detector) + ', reader ' + mb(bytes))
-  for (const size of [detector, bytes]) {
-    const part = document.createElement('i')
-    part.style.width = (100 * size) / total + '%'
-    bar.append(part)
+function sizeChart(id, rows, labels, format) {
+  const total = Math.max(...rows.map(([, a, b]) => a + b))
+  for (const [name, a, b] of rows) {
+    const row = document.createElement('div')
+    row.className = 'plotRow'
+    const label = document.createElement('span')
+    label.textContent = name
+    const bar = document.createElement('div')
+    bar.setAttribute('role', 'img')
+    bar.setAttribute('aria-label', labels[0] + ' ' + format(a) + ', ' + labels[1] + ' ' + format(b))
+    for (const size of [a, b]) {
+      const part = document.createElement('i')
+      part.style.width = (100 * size) / total + '%'
+      bar.append(part)
+    }
+    const value = document.createElement('strong')
+    value.textContent = format(a + b)
+    row.append(label, bar, value)
+    $(id).append(row)
   }
-  const value = document.createElement('strong')
-  value.textContent = mb(detector + bytes)
-  row.append(label, bar, value)
-  $('sizes').append(row)
 }
+const { detector, Lite, Tiny } = data.modelBytes
+sizeChart('sizes', [['Lite', detector, Lite], ['Tiny', detector, Tiny]], ['Detector', 'reader'],
+  (bytes) => (bytes / 1e6).toFixed(2) + ' MB')
+sizeChart('installs', data.tinyInstallBytes, ['Runtime', 'detector and reader'],
+  (bytes) => (bytes / 1048576).toFixed(2) + ' MiB')
 connect().catch(() => {})

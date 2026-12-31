@@ -7,7 +7,7 @@
 <body><!--TOP-->
 <main id="main" class="wrap story">
 <section class="storyIntro">
- <div><span class="eyebrow">Engineering notes &nbsp;/&nbsp; v2.1</span>
+ <div><span class="eyebrow">Engineering notes &nbsp;/&nbsp; v2.2</span>
  <h1>From photo to digits</h1><p>Electricity meters are full of numbers. The hard part is choosing which ones to read.</p></div>
  <a href="/" class="primary">{{ScanLine}}Try the reader</a>
 </section>
@@ -59,14 +59,14 @@
     <span class="eyebrow">03 / On-device inference</span>
     <h2>From Lite to Tiny</h2>
     <p>For the recommended download, we kept Lite’s trained PP-OCRv4 Mobile reader. Tiny stores its large weight tensors in FP16 and converts them back to FP32 for computation in the browser.</p>
-    <p>The reader shrank from 7.61 MB to 3.86 MB. The detector stayed the same. This saves space on the device without requiring FP16 arithmetic.</p>
+    <p>The original ONNX reader shrank from 7.61 MB to 3.86 MB. The detector stayed the same. This saves space without requiring FP16 arithmetic.</p>
     <p>Tiny and Lite returned the same readings on 168 meter photos. Both left all 72 backgrounds blank. On a separate set of close-ups, Lite read one more value correctly.</p>
   </div>
-  <figure class="plot"><h3>Model download</h3>
+  <figure class="plot"><h3>Original ONNX exports</h3>
     <figcaption>Detector and reader in MB · excludes the shared runtime</figcaption>
     <div id="sizes" class="barchart"></div>
     <div class="sizeKey"><span>Detector · 5.43 MB</span><span>Reader</span></div>
-    <p class="insight">Tiny saves 3.75 MB per download, about 29% of the combined model size.</p>
+    <p class="insight">The two ONNX files together shrank by 3.75 MB, about 29%.</p>
   </figure>
 </section>
 <section class="measure" id="results">
@@ -81,14 +81,28 @@
   <p class="footnote">We used these same photos to refine crop selection and compare models. These results describe development performance. Accuracy on new devices and locations may differ. <a href="/src/benchmark.json">View aggregate data {{ArrowUpRight}}</a></p>
   <div class="caution">{{ScanEye}}<div><h3>Check the display before using a reading</h3><p>Glare, stacked rows and faint decimal points can change the result. A clear sequence of digits can still describe the wrong register. The reader cannot verify a bill or determine which tariff applies.</p></div></div>
 </section>
+<section class="chapter" id="runtime">
+  <div class="chapterText">
+    <span class="eyebrow">05 / Browser runtime</span><h2>Keeping only 28 operators</h2>
+    <p>The original runtime took up more space than Tiny and its detector combined. We optimized the three graphs before shipping them and built ONNX Runtime Web with just the operations and data types they use.</p>
+    <p>The runtime shrank from 10.76 to 1.30 MiB. The optimized graphs grew slightly, even after packing weights that convert back to FP32 exactly.</p>
+    <p>We replayed 240 development images in Chrome. Both readers returned the same digits, confidence scores and blank results as before.</p>
+  </div>
+  <figure class="plot"><h3>Tiny on this device</h3>
+    <figcaption>Uncompressed files for one installation · excludes the app and examples</figcaption>
+    <div id="installs" class="barchart"></div>
+    <div class="sizeKey"><span>Runtime</span><span>Detector and reader</span></div>
+    <p class="insight">Tiny saves 8.65 MiB of storage, a 44% reduction. Transfer sizes depend on network compression.</p>
+  </figure>
+</section>
 <section class="chapter" id="models">
   <div class="chapterText">
-    <span class="eyebrow">05 / Deployment</span><h2>One download, local scans</h2>
-    <p>ONNX Runtime Web runs both models in a worker on this device. The browser saves the runtime, detector, selected reader and examples. Switching models reuses the shared files.</p>
+    <span class="eyebrow">06 / Deployment</span><h2>One download, local scans</h2>
+    <p>The app saves optimized ORT graphs and runs them in a Web Worker. Both readers share the detector and runtime. After Tiny, adding Full takes another 59.30 MiB.</p>
     <p>To try it, download Tiny, close the tab, go offline and reopen the reader. Try an example you haven’t opened yet.</p>
     <div class="links"><a href="https://github.com/majorpurp1e/utilvision">Source code {{ArrowUpRight}}</a><a href="https://huggingface.co/majorpurple/utilvision-onnx/tree/@@MODEL_REVISION@@/v2.1" id="hub">Hugging Face · v2.1 {{ArrowUpRight}}</a></div>
   </div>
-  <div class="plot files"><h3>ONNX files</h3><p>Version 2.1 · Model files only</p>
+  <div class="plot files"><h3>Source ONNX files</h3><p>Use these v2.1 exports in your own projects. The manifest lists the optimized files used by the web app.</p>
     <a href="https://huggingface.co/majorpurple/utilvision-onnx/resolve/@@MODEL_REVISION@@/v2.1/display.onnx?download=true">Shared detector <span>5.18 MiB</span>{{Download}}</a>
     <a href="https://huggingface.co/majorpurple/utilvision-onnx/resolve/@@MODEL_REVISION@@/v2.1/tiny.onnx?download=true">Tiny reader <span>3.68 MiB</span>{{Download}}</a>
     <a href="https://huggingface.co/majorpurple/utilvision-onnx/resolve/@@MODEL_REVISION@@/v2.1/full.onnx?download=true">Full reader <span>59.19 MiB</span>{{Download}}</a>
@@ -96,15 +110,17 @@
   </div>
 </section>
 <section class="measure" id="browserBench">
-  <span class="eyebrow">06 / Browser measurements</span><h2>What a scan costs</h2>
-  <p>We restarted Chrome offline and read the round meter with each saved model. The first scan includes loading the model. We then timed five more scans of the same photo.</p>
+  <span class="eyebrow">07 / Browser measurements</span><h2>What a scan costs</h2>
+  <p>We alternated the original and reduced runtimes in Chrome. The first scan includes starting a worker, loading the models and reading the round meter. Repeat scans cover all four examples.</p>
   <div class="scroll"><table>
     <caption>Chrome 159, headless · Windows · AMD Ryzen 7 6800H · Two WebAssembly threads</caption>
-    <thead><tr><th scope="col">Model</th><th scope="col">Runtime and weights</th><th scope="col">First scan</th><th scope="col">Median of 5 repeats</th></tr></thead>
-    <tbody><tr><th scope="row">Tiny</th><td>19.6 MiB</td><td>1.74 s</td><td>0.75 s</td></tr>
-    <tr><th scope="row">Full</th><td>75.1 MiB</td><td>2.49 s</td><td>1.51 s</td></tr></tbody>
+    <thead><tr><th scope="col">Reader</th><th scope="col">Runtime and weights</th><th scope="col">First scan</th><th scope="col">Repeat scan</th></tr></thead>
+    <tbody><tr><th scope="row">Tiny · v2.1</th><td>19.62 MiB</td><td>1.72 s</td><td>1.09 s</td></tr>
+    <tr><th scope="row">Tiny · v2.2</th><td>10.97 MiB</td><td>1.40 s</td><td>1.07 s</td></tr>
+    <tr><th scope="row">Full · v2.1</th><td>75.13 MiB</td><td>3.25 s</td><td>2.16 s</td></tr>
+    <tr><th scope="row">Full · v2.2</th><td>65.83 MiB</td><td>2.63 s</td><td>2.14 s</td></tr></tbody>
   </table></div>
-  <p class="footnote">Sizes count uncompressed files for one model. The app and four examples add about 4 MiB. The second reader reuses the runtime and detector. Times run from pressing Read meter to seeing the result. Harder photos may need more passes. We haven’t measured physical phones yet.</p>
+  <p class="footnote">Sizes count uncompressed files for one reader. The app and examples add about 4 MiB. Times are medians of four fresh starts and 16 repeat scans per configuration, using local files and decoded images. Network transfers and screen rendering are excluded. We haven’t measured physical phones yet.</p>
   <p class="footnote">Tiny is the default for a smaller download. Full read eight more meter values correctly in the development comparison.</p>
 </section>
 <section class="sources" id="credits">

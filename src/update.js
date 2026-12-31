@@ -38,7 +38,7 @@ async function update(signal) {
     }
     if (worker?.state === 'redundant' && !reg.installing && !reg.waiting) throw Error('incomplete')
     heading.textContent = 'Updating the reader'
-    detail.textContent = 'Keep this tab open while we verify the files. Saved models that still match will be reused.'
+    detail.textContent = 'Keep this tab open while we verify the files. Updating a saved Full reader can take a few minutes.'
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
 }
@@ -56,5 +56,5 @@ const controller = new AbortController()
 const timer = setTimeout(() => {
   controller.abort()
   failed('timeout')
-}, 90000)
+}, 300000)
 update(controller.signal).catch((e) => failed(e.message)).finally(() => clearTimeout(timer))

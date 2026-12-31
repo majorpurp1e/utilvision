@@ -13,22 +13,24 @@ UtilVision pairs a display detector with one of two digit readers. The entire pi
 
 Photos and predictions stay in memory on this device. The app has no upload endpoint or analytics. Clearing site data removes saved models. The browser can also evict them when storage is low. Use **Manage downloads** to check status, repair or remove a model.
 
-If your phone still shows **Download Lite**, open [Update UtilVision](https://utilvision.vercel.app/update.html) online in the same browser. It checks the current production build and opens the updated reader. Refresh any older tabs when you are done with the photos in them. No site data needs to be cleared. You can also use **Manage downloads → Check for updates** in the current app.
+If your phone shows **Download Lite** or **19.6 MiB** for Tiny, open [Update UtilVision](https://utilvision.vercel.app/update.html) online in the same browser. It checks the current production build and opens the updated reader. Refresh any older tabs when you are done with the photos in them. You can also use **Manage downloads → Check for updates**.
 
-A verified Lite install downloads just the new reader weights and reuses the detector and runtime. The app tests Tiny on a local example before retiring Lite. An existing Full installation stays available.
+The update prepares replacements for verified, installed readers only. Lite becomes Tiny. A failed transfer leaves the previous release usable. Keep enough space for both versions during the upgrade, particularly if you use Full. The app checks the new reader on a local example before retiring its old files.
 
 ## Models
 
-| Version 2.1 | Download after app setup | First offline scan | Repeat scan, median of five |
+| Web app v2.2 | Runtime and weights | First scan | Repeat scan |
 | --- | ---: | ---: | ---: |
-| **Tiny** · recommended | 19.6 MiB | 1.74 s | 0.75 s |
-| **Full** · model soup | 75.1 MiB | 2.49 s | 1.51 s |
+| **Tiny** · recommended | 10.97 MiB | 1.40 s | 1.07 s |
+| **Full** · model soup | 65.83 MiB | 2.63 s | 2.14 s |
 
-Sizes include the shared detector and runtime, counted once per standalone installation. The app and four examples add about 4 MiB. After Tiny, Full adds only its reader weights. Timings are from one offline restart per model on an AMD Ryzen 7 6800H, Windows, headless Chrome 159, two WebAssembly threads. Each scan used the round meter example. First scan includes model initialization. Device and image complexity affect latency. Physical phone timings have yet to be measured.
+Sizes are uncompressed file sizes. Network compression can reduce bytes transferred. The app and four examples add about 4 MiB. After Tiny, Full adds only its reader weights (59.30 MiB). Timings are medians on an AMD Ryzen 7 6800H, Windows, headless Chrome 159 and two WebAssembly threads. We measured four fresh worker starts on the round meter, then 16 repeat scans across all four images per reader. Inputs were already decoded and files served locally. Device and image complexity affect latency. Physical phone timings have yet to be measured.
 
-[Tiny](https://utilvision.vercel.app/about.html#tiny) uses the same PP-OCRv4 Mobile checkpoint as [v2.0 Lite](https://huggingface.co/majorpurple/utilvision-onnx/tree/825c261d85de5992bb20927c10b1537a00d3ff52/v2.0). Its large weights are stored in FP16 and converted to FP32 for inference. The reader file shrank from 7.61 MB to 3.86 MB. With the shared detector, the model download fell from 13.04 MB to 9.29 MB.
+The [custom ONNX Runtime Web build](runtime/) includes the 28 operators used by the three optimized graphs. The runtime shrank from 10.76 to 1.30 MiB. Tiny’s complete installation after app setup fell from 19.62 to 10.97 MiB, a 44% reduction. Both readers matched the earlier release on 240 development inputs and the four examples in Chrome. [See the comparison](https://utilvision.vercel.app/about.html#runtime).
 
-The [versioned Hugging Face files](https://huggingface.co/majorpurple/utilvision-onnx/tree/b1fbcdd526adf2080005b8f1bbe522dc6f5fd7df/v2.1) match the graphs in [weights](weights/). The [release manifest](https://utilvision.vercel.app/release.json) includes the model revision, SHA-256 digests and byte sizes. The [original three graphs](https://huggingface.co/majorpurple/utilvision-onnx/tree/71296678e4f3140fe103b5061ab8532a232596a1) remain available for older integrations.
+[Tiny](https://utilvision.vercel.app/about.html#tiny) uses the same PP-OCRv4 Mobile checkpoint as [v2.0 Lite](https://huggingface.co/majorpurple/utilvision-onnx/tree/825c261d85de5992bb20927c10b1537a00d3ff52/v2.0). Its large weights are stored in FP16 and converted to FP32 for inference. The original ONNX reader export shrank from 7.61 MB to 3.86 MB.
+
+The [Hugging Face v2.1 files](https://huggingface.co/majorpurple/utilvision-onnx/tree/b1fbcdd526adf2080005b8f1bbe522dc6f5fd7df/v2.1) are the ONNX sources in [weights](weights/). The browser uses optimized ORT graphs. The detector and Tiny use lossless tensor packing (`.uvp`) and Full uses `.ort` directly. The [release manifest](https://utilvision.vercel.app/release.json) lists source digests separately from installed assets. The [original three graphs](https://huggingface.co/majorpurple/utilvision-onnx/tree/71296678e4f3140fe103b5061ab8532a232596a1) remain available for older integrations.
 
 ## From pixels to digits
 

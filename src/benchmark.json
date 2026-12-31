@@ -8,6 +8,10 @@
     "Lite": 7607327,
     "Tiny": 3858071
   },
+  "tinyInstallBytes": [
+    ["v2.1", 11279369, 9289979],
+    ["v2.2", 1359168, 10143760]
+  ],
   "columns": [
     "Method",
     "Numeric matches",

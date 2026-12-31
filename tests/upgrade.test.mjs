@@ -6,26 +6,29 @@ import { runInNewContext } from 'node:vm'
 const sw = readFileSync('dist/sw.js', 'utf8')
 const release = JSON.parse(readFileSync('dist/release.json', 'utf8'))
 const origin = 'https://reader.example'
-const lite = origin + '/.asset/' + release.previousLite
-const checked = origin + '/.checked/lite/code-' + release.previousLite
-const path = '/weights/tiny.onnx'
-const tiny = origin + '/.asset/' + release.files[path].sha
+const oldKeys = (model) => {
+  const sha = release.previous.readers[model]
+  return [origin + '/.asset/' + sha, origin + '/.checked/' + model + '/code-' + sha]
+}
+const asset = (path) => origin + '/.asset/' + release.files[path].sha
+const shared = Object.keys(release.files).filter((path) => path.startsWith('/ort/'))
+shared.push(release.graphs.display)
 
-function upgrade(keys, broken = false) {
+function upgrade(keys, broken) {
   const fetched = []
   const store = new Map(keys.map((key) => [key, true]))
   const cache = {
     keys: () => Array.from(store.keys(), (url) => ({ url })),
+    match: (key) => store.get(key),
     put: (key, value) => store.set(key, value)
   }
-  const stage = runInNewContext(sw + '\nstageTiny', {
+  const stage = runInNewContext(sw + '\nstageReaders', {
     URL, crypto,
     self: { location: { origin }, addEventListener() {} },
     caches: { open: () => cache },
     fetch: (file) => {
       fetched.push(file)
-      assert.equal(file, path)
-      return new Response(broken ? 'truncated' : readFileSync('dist' + file))
+      return new Response(broken === file ? 'truncated' : readFileSync('dist' + file))
     }
   })
   return { store, fetched, stage }
@@ -55,16 +58,24 @@ test('only the same-origin update page can activate the matching release', async
   assert.equal(activations, 1)
 })
 
-test('stage only the missing Tiny weights for an installed Lite reader', async () => {
-  const { store, fetched, stage } = upgrade([lite, checked])
-  await stage()
-  await stage()
-  assert.deepEqual(fetched, [path])
-  assert.ok(store.has(tiny) && store.has(lite) && store.has(checked))
+test('migrate installed Lite, Tiny and Full independently, sharing the runtime', async () => {
+  for (const models of [['lite'], ['tiny'], ['full'], ['tiny', 'full']]) {
+    const old = models.flatMap(oldKeys)
+    const { store, fetched, stage } = upgrade(old)
+    const existing = '/ort/ort.wasm.min.mjs'
+    store.set(asset(existing), new Response(readFileSync('dist' + existing)))
+    await stage()
+    await stage()
+    const expected = [...shared.filter((path) => path !== existing),
+      ...models.map((model) => release.graphs[model === 'lite' ? 'tiny' : model])]
+    assert.deepEqual(fetched.sort(), expected.sort())
+    assert.ok(old.every((key) => store.has(key)))
+  }
 })
 
-test('skip automatic downloads when Lite is absent or incomplete', async () => {
-  for (const keys of [[], [lite], [checked], [lite, checked, tiny]]) {
+test('no automatic downloads for new visitors, partial installs or stale proofs', async () => {
+  const [lite, checked] = oldKeys('lite')
+  for (const keys of [[], [lite], [checked], [lite, oldKeys('full')[1]], [asset(release.graphs.tiny)]]) {
     const { stage, fetched } = upgrade(keys)
     await stage()
     assert.deepEqual(fetched, [])
@@ -72,7 +83,9 @@ test('skip automatic downloads when Lite is absent or incomplete', async () => {
 })
 
 test('reject a damaged replacement without discarding the saved reader', async () => {
-  const { store, stage } = upgrade([lite, checked], true)
+  const old = oldKeys('tiny')
+  const { store, stage } = upgrade(old, release.graphs.tiny)
   await assert.rejects(stage(), /update incomplete/)
-  assert.deepEqual(Array.from(store.keys()), [lite, checked])
+  assert.ok(old.every((key) => store.has(key)))
+  assert.ok(!store.has(asset(release.graphs.tiny)))
 })

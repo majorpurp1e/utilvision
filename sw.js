@@ -4,28 +4,38 @@ const ASSETS = 'uv-verified-v2'
 const engine = (path) => /^\/(weights|ort)\//.test(path)
 const key = (sha) => new URL('/.asset/' + sha, self.location.origin).href
 
-async function verified(path, meta) {
-  const response = await fetch(path, { cache: 'no-store', redirect: 'error' })
-  if (!response.ok) throw Error('Missing application file')
+async function matches(response, meta) {
   const bytes = await response.clone().arrayBuffer()
   const digest = await crypto.subtle.digest('SHA-256', bytes)
   const sha = Array.from(new Uint8Array(digest), (v) => v.toString(16).padStart(2, '0')).join('')
-  if (bytes.byteLength !== meta.size || sha !== meta.sha) throw Error('Application update incomplete')
+  return bytes.byteLength === meta.size && sha === meta.sha
+}
+
+async function verified(path, meta) {
+  const response = await fetch(path, { cache: 'no-store', redirect: 'error' })
+  if (!response.ok) throw Error('Missing application file')
+  if (!(await matches(response, meta))) throw Error('Application update incomplete')
   return response
 }
 
-// Preserve offline use across the v2.0 update. Only upgrade an installed Lite reader.
-// A failed transfer rejects the update and leaves the existing service worker in control.
-async function stageTiny() {
+// Upgrade only readers that passed the old on-device check. A failed transfer
+// rejects installation and leaves the current shell and verified files usable.
+async function stageReaders() {
   const cache = await caches.open(ASSETS)
-  const saved = (await cache.keys()).map((r) => new URL(r.url).pathname)
-  if (!saved.includes('/.asset/' + release.previousLite)) return
-  if (!saved.some((p) => p.startsWith('/.checked/lite/') && p.endsWith(release.previousLite))) return
-  const path = '/weights/tiny.onnx'
-  const file = release.files[path]
-  if (!saved.includes('/.asset/' + file.sha)) {
-    const response = await verified(path, file)
-    await cache.put(key(file.sha), response)
+  const saved = (await cache.keys()).map((request) => new URL(request.url).pathname)
+  const wanted = new Set()
+  for (const [model, sha] of Object.entries(release.previous.readers)) {
+    if (!saved.includes('/.asset/' + sha)) continue
+    if (!saved.some((p) => p.startsWith('/.checked/' + model + '/') && p.endsWith(sha))) continue
+    wanted.add(release.graphs[model === 'lite' ? 'tiny' : model])
+  }
+  if (!wanted.size) return
+  wanted.add(release.graphs.display)
+  for (const [path, file] of Object.entries(release.files)) {
+    if (!path.startsWith('/ort/') && !wanted.has(path)) continue
+    const existing = await cache.match(key(file.sha))
+    if (existing && await matches(existing, file)) continue
+    await cache.put(key(file.sha), await verified(path, file))
   }
 }
 
@@ -38,7 +48,7 @@ async function prepare() {
         await shell.put(path, await verified(path, meta))
       })
   )
-  await stageTiny()
+  await stageReaders()
   await shell.put(
     '/release.json',
     new Response(JSON.stringify(release), { headers: { 'Content-Type': 'application/json' } })

@@ -220,21 +220,21 @@
 .plotRow:last-child {
   font-weight: 700;
 }
-#sizes {
+:is(#sizes, #installs) {
   margin-bottom: 14px;
 }
-#sizes .plotRow {
-  grid-template-columns: 40px 1fr 78px;
+:is(#sizes, #installs) .plotRow {
+  grid-template-columns: 40px 1fr max-content;
 }
-#sizes .plotRow div {
+:is(#sizes, #installs) .plotRow div {
   display: flex;
   overflow: hidden;
 }
-#sizes .plotRow i {
+:is(#sizes, #installs) .plotRow i {
   border-radius: 0;
   background: #107856;
 }
-#sizes .plotRow i:first-child,
+:is(#sizes, #installs) .plotRow i:first-child,
 .sizeKey span:first-child::before {
   background: #87bca6;
 }

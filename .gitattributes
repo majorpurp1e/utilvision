@@ -1,4 +1,8 @@
 * text=auto eol=lf
 *.onnx binary
+*.ort binary
+*.uvp binary
+*.wasm binary
+runtime/ort-wasm-simd-threaded.mjs binary
 *.png binary
 *.woff2 binary

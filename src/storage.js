@@ -2,7 +2,7 @@ const CACHE = 'uv-verified-v2'
 const key = (file) => location.origin + '/.asset/' + file.sha
 export const profiles = ['tiny', 'full']
 let release
-export const formatSize = (n) => (n / (1024 * 1024)).toFixed(1) + ' MiB'
+export const formatSize = (n) => (n / (1024 * 1024)).toFixed(2) + ' MiB'
 export const version = () => release.id
 
 function watchUpdates(reg) {
@@ -75,7 +75,7 @@ export async function connect() {
 function required(model) {
   return Object.entries(release.files).filter(
     ([path]) =>
-      path.startsWith('/ort/') || path === '/weights/display.onnx' || path === '/weights/' + model + '.onnx'
+      path.startsWith('/ort/') || path === release.graphs.display || path === release.graphs[model]
   )
 }
 async function checksum(blob) {
@@ -83,7 +83,7 @@ async function checksum(blob) {
   return Array.from(new Uint8Array(buffer), (v) => v.toString(16).padStart(2, '0')).join('')
 }
 function proof(model) {
-  const code = ['pipeline', 'pixels', 'inference.worker'].map((k) => release.files['/src/' + k + '.js'].sha)
+  const code = ['pipeline', 'pixels', 'graphs', 'inference.worker'].map((k) => release.files['/src/' + k + '.js'].sha)
   return (
     location.origin +
     '/.checked/' +
@@ -96,7 +96,13 @@ export async function confirm(model) {
   const cache = await caches.open(CACHE)
   await cache.put(proof(model), new Response('ok'))
   // Retire the previous version only after a real local scan has succeeded.
-  if (model === 'tiny') await cache.delete(key({ sha: release.previousLite }))
+  const { readers, shared } = release.previous
+  await cache.delete(key({ sha: readers[model] }))
+  if (model === 'tiny') await cache.delete(key({ sha: readers.lite }))
+  const remaining = new Set((await cache.keys()).map((r) => r.url))
+  if (!Object.values(readers).some((sha) => remaining.has(key({ sha })))) {
+    for (const sha of shared) await cache.delete(key({ sha }))
+  }
   for (const request of await cache.keys()) {
     const path = new URL(request.url).pathname
     const oldProof = model === 'tiny' && path.startsWith('/.checked/lite/')
@@ -116,7 +122,7 @@ export async function status() {
   for (const profile of profiles) {
     const missing = required(profile).filter(([, file]) => !saved.has(key(file)))
     const bytes = missing.concat(missingShell).reduce((n, [, file]) => n + file.size, 0)
-    const reader = release.files['/weights/' + profile + '.onnx']
+    const reader = release.files[release.graphs[profile]]
     const checked = saved.has(proof(profile))
     const ready = !bytes && checked
     info[profile] = { bytes, ready, partial: !ready && (checked || saved.has(key(reader))) }
@@ -198,6 +204,6 @@ export async function remove(model) {
   const keep = sibling.ready || sibling.partial
   await cache.delete(proof(model))
   for (const [path, file] of required(model)) {
-    if (!keep || path === '/weights/' + model + '.onnx') await cache.delete(key(file))
+    if (!keep || path === release.graphs[model]) await cache.delete(key(file))
   }
 }

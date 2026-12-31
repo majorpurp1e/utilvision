@@ -1,0 +1,172 @@
+const CACHE = 'uv-verified-v2'
+const key = (file) => location.origin + '/.asset/' + file.sha
+export const profiles = ['lite', 'full']
+let release
+export const formatSize = (n) => (n / (1024 * 1024)).toFixed(1) + ' MiB'
+export const version = () => release.id
+
+export async function connect() {
+  if (!navigator.serviceWorker || !window.isSecureContext || !window.caches)
+    throw Error('Open this site over HTTPS in a browser with offline storage enabled.')
+  let reg = await navigator.serviceWorker.getRegistration('/')
+  if (!reg?.active) reg = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
+  else if (navigator.onLine) reg.update().catch(() => {})
+  if (!navigator.serviceWorker.controller) {
+    await new Promise((resolve, reject) => {
+      const done = () => {
+        clearTimeout(timer)
+        navigator.serviceWorker.removeEventListener('controllerchange', done)
+        resolve()
+      }
+      const timer = setTimeout(
+        () => reject(Error('Could not save the app. Check storage and reconnect to retry.')),
+        60000
+      )
+      navigator.serviceWorker.addEventListener('controllerchange', done)
+      if (navigator.serviceWorker.controller) done()
+      reg.installing?.addEventListener('statechange', (e) => {
+        if (e.target.state === 'redundant' && !navigator.serviceWorker.controller) {
+          doneWithError()
+        }
+      })
+      function doneWithError() {
+        clearTimeout(timer)
+        navigator.serviceWorker.removeEventListener('controllerchange', done)
+        reject(Error('Offline setup failed. Reconnect and reload to repair.'))
+      }
+    })
+  }
+  const r = await fetch('/release.json')
+  if (!r.ok) throw Error('Missing release manifest')
+  release = await r.json()
+  // Validate every installed reader once per visit without downloading missing bytes.
+  const cache = await caches.open(CACHE)
+  for (const [path, file] of Object.entries(release.files)) {
+    if (!/^\/(ort|weights)\//.test(path)) continue
+    const hit = await cache.match(key(file))
+    if (hit && (await checksum(await hit.blob())) !== file.sha) await cache.delete(key(file))
+  }
+  return status()
+}
+
+function required(model) {
+  return Object.entries(release.files).filter(
+    ([path]) =>
+      path.startsWith('/ort/') || path === '/weights/display.onnx' || path === '/weights/' + model + '.onnx'
+  )
+}
+async function checksum(blob) {
+  const buffer = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())
+  return Array.from(new Uint8Array(buffer), (v) => v.toString(16).padStart(2, '0')).join('')
+}
+function proof(model) {
+  const code = ['pipeline', 'pixels', 'inference.worker'].map((k) => release.files['/src/' + k + '.js'].sha)
+  return (
+    location.origin +
+    '/.checked/' +
+    model +
+    '/' +
+    [...code, ...required(model).map(([, file]) => file.sha)].join('-')
+  )
+}
+export async function confirm(model) {
+  const cache = await caches.open(CACHE)
+  await cache.put(proof(model), new Response('ok'))
+}
+export async function status() {
+  const cache = await caches.open(CACHE)
+  const saved = new Set((await cache.keys()).map((k) => k.url))
+  const shell = await caches.open('uv-shell-' + release.id)
+  const onDisk = new Set((await shell.keys()).map((k) => new URL(k.url).pathname))
+  const missingShell = Object.entries(release.files).filter(
+    ([path]) => !/^\/(ort|weights)\//.test(path) && !onDisk.has(path)
+  )
+  const info = {}
+  for (const profile of profiles) {
+    const missing = required(profile).filter(([, file]) => !saved.has(key(file)))
+    const bytes = missing.concat(missingShell).reduce((n, [, file]) => n + file.size, 0)
+    const reader = release.files['/weights/' + profile + '.onnx']
+    const checked = saved.has(proof(profile))
+    const ready = !bytes && checked
+    info[profile] = { bytes, ready, partial: !ready && (checked || saved.has(key(reader))) }
+  }
+  return info
+}
+
+export async function prepare(model, onProgress, signal) {
+  const cache = await caches.open(CACHE)
+  const missing = []
+  for (const [path, file] of required(model)) {
+    const hit = await cache.match(key(file))
+    if (hit && (await checksum(await hit.blob())) === file.sha) continue
+    if (hit) await cache.delete(key(file))
+    missing.push([path, file])
+  }
+  const total = missing.reduce((n, [, v]) => n + v.size, 0)
+  const estimate = await navigator.storage?.estimate?.().catch(() => null)
+  if (estimate && total > estimate.quota - estimate.usage)
+    throw new DOMException('Insufficient space', 'QuotaExceededError')
+  let done = 0
+  for (const [path, file] of missing) {
+    signal.throwIfAborted()
+    onProgress(done, total, path)
+    const response = await fetch(path + '?install=' + release.id, { cache: 'no-store', signal })
+    if (!response.ok || !response.body) throw Error('Could not load the model. Reconnect and retry.')
+    const reader = response.body.getReader(),
+      chunks = []
+    let length = 0
+    for (;;) {
+      const { done: finished, value } = await reader.read()
+      if (finished) break
+      length += value.length
+      if (length > file.size) throw Error('Unexpected file size. Reload to update.')
+      chunks.push(value)
+      onProgress(done + length, total, path)
+    }
+    const blob = new Blob(chunks, {
+      type: response.headers.get('content-type') || 'application/octet-stream'
+    })
+    if (length !== file.size || (await checksum(blob)) !== file.sha)
+      throw Error('Download did not match this release. Retry to repair it.')
+    signal.throwIfAborted()
+    // The runtime's module doubles as a nested worker and needs isolation headers offline.
+    await cache.put(
+      key(file),
+      new Response(blob, {
+        headers: {
+          'Content-Type': blob.type,
+          'Content-Length': String(length),
+          'Cross-Origin-Embedder-Policy': 'require-corp',
+          'Cross-Origin-Resource-Policy': 'same-origin'
+        }
+      })
+    )
+    done += length
+  }
+  const shell = await caches.open('uv-shell-' + release.id)
+  const saved = new Set((await shell.keys()).map((k) => new URL(k.url).pathname))
+  for (const path of Object.keys(release.files)) {
+    if (/^\/(ort|weights)\//.test(path) || saved.has(path)) continue
+    const r = await fetch(path)
+    if (!r.ok || (await checksum(await r.clone().blob())) !== release.files[path].sha)
+      throw Error('Reconnect to repair offline files.')
+    await shell.put(path, r)
+  }
+  if (!(await shell.match('/release.json')))
+    await shell.put(
+      '/release.json',
+      new Response(JSON.stringify(release), { headers: { 'Content-Type': 'application/json' } })
+    )
+  if ((await status())[model].bytes) throw Error('Check available space and retry.')
+}
+
+export async function remove(model) {
+  const cache = await caches.open(CACHE)
+  const other = profiles.find((p) => p !== model)
+  const sibling = (await status())[other]
+  const keep = sibling.ready || sibling.partial
+  await cache.delete(proof(model))
+  for (const [path, file] of required(model)) {
+    if (!keep || path === '/weights/' + model + '.onnx') await cache.delete(key(file))
+  }
+}

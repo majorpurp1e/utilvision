@@ -1,0 +1,27 @@
+{
+  "name": "UtilVision · Offline meter reader",
+  "short_name": "UtilVision",
+  "description": "Read digital meter photos on this device.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f6f2",
+  "theme_color": "#103f36",
+  "icons": [
+    {
+      "src": "/src/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/src/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/src/mark.svg",
+      "type": "image/svg+xml",
+      "sizes": "any"
+    }
+  ]
+}

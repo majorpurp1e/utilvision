@@ -1,0 +1,82 @@
+{
+  "edition": "2026-12-25",
+  "cohort": "Development images used to refine the pipeline. Native OCR, fixed model inputs within each comparison.",
+  "meters": 168,
+  "backgrounds": 72,
+  "columns": [
+    "Method",
+    "Numeric matches",
+    "Exact matches",
+    "Wrong values",
+    "Unread",
+    "Background reads"
+  ],
+  "crops": [
+    [
+      "Direct LCD",
+      141,
+      138,
+      23,
+      4,
+      3
+    ],
+    [
+      "Mask code",
+      148,
+      145,
+      16,
+      4,
+      3
+    ],
+    [
+      "Zoom + mask",
+      153,
+      151,
+      11,
+      4,
+      3
+    ],
+    [
+      "Pair LCD + row",
+      157,
+      155,
+      10,
+      1,
+      0
+    ]
+  ],
+  "readers": [
+    [
+      "Lite",
+      149,
+      145,
+      18,
+      1,
+      0
+    ],
+    [
+      "FA parent",
+      153,
+      152,
+      14,
+      1,
+      0
+    ],
+    [
+      "WS3 parent",
+      155,
+      151,
+      11,
+      2,
+      0
+    ],
+    [
+      "Full · soup",
+      157,
+      155,
+      10,
+      1,
+      0
+    ]
+  ]
+}

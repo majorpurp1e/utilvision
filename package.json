@@ -1,0 +1,22 @@
+{
+  "name": "utilvision-reader",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "start": "node tools/serve.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "node tests/browser.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "6.0.2",
+    "@fontsource-variable/space-grotesk": "6.0.2",
+    "@fontsource/ibm-plex-mono": "6.0.2",
+    "lucide": "1.98.0",
+    "onnxruntime-web": "1.22.0"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

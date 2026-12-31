@@ -29,6 +29,8 @@ async function open(offline = false) {
     requests.push(u.pathname)
   })
   page = ctx.pages()[0] || (await ctx.newPage())
+  // Exercise the CPU-only path even on GPU-equipped development hosts.
+  await page.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined }))
   page.on('pageerror', (e) => failures.push(e.message))
   page.on('console', (m) => {
     if (m.type() === 'error') console.error(m.text().slice(0, 220))
@@ -155,6 +157,7 @@ async function remove(index) {
 async function verify() {
   await open()
   assert.equal(await text('#runText'), 'Download Tiny')
+  assert.equal(await page.locator('#engine option[value=webgpu]').count(), 0)
   assert.equal(await text('#size'), '10.97 MiB')
   await click('#full')
   assert.equal(await text('#size'), '65.83 MiB')
@@ -170,7 +173,7 @@ async function verify() {
     await caches.open('utilvision-models-v2')
   })
   await click('#manage')
-  await page.locator('#downloads button').nth(2).click()
+  await page.locator('#downloads .row').filter({hasText:'Earlier version'}).getByRole('button').click()
   await page.waitForFunction(async () => !(await caches.has('utilvision-models-v2')))
   await page.keyboard.press('Escape')
   assert(!requests.some((s) => s.startsWith('/weights/')))
@@ -237,6 +240,7 @@ async function verify() {
   await page.reload()
   await ready()
   await run('00037')
+  assert(!requests.some((path) => path.startsWith('/gpu/')))
   assert.deepEqual(failures, [])
   console.log(
     'Passed restart, both profiles, cancellation, quota, removal, repair and Full-only setup. All requests were same-origin GETs.'

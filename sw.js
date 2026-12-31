@@ -1,7 +1,7 @@
 // build.mjs embeds the exact asset manifest at the top of this file.
 const SHELL = 'uv-shell-' + release.id
 const ASSETS = 'uv-verified-v2'
-const engine = (path) => /^\/(weights|ort)\//.test(path)
+const engine = (path) => /^\/(weights|ort|gpu)\//.test(path)
 const key = (sha) => new URL('/.asset/' + sha, self.location.origin).href
 
 async function matches(response, meta) {

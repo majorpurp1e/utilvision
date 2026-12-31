@@ -1,6 +1,9 @@
+import { detectorFor } from './graphs.js'
+
 const CACHE = 'uv-verified-v2'
+const engine = (path) => /^\/(ort|weights|gpu)\//.test(path)
 const key = (file) => location.origin + '/.asset/' + file.sha
-export const profiles = ['tiny', 'full']
+export const profiles = ['tiny', 'full', 'flash']
 let release
 export const formatSize = (n) => (n / (1024 * 1024)).toFixed(2) + ' MiB'
 export const version = () => release.id
@@ -65,7 +68,7 @@ export async function connect() {
   // Validate every installed reader once per visit without downloading missing bytes.
   const cache = await caches.open(CACHE)
   for (const [path, file] of Object.entries(release.files)) {
-    if (!/^\/(ort|weights)\//.test(path)) continue
+    if (!engine(path)) continue
     const hit = await cache.match(key(file))
     if (hit && (await checksum(await hit.blob())) !== file.sha) await cache.delete(key(file))
   }
@@ -75,7 +78,16 @@ export async function connect() {
 function required(model) {
   return Object.entries(release.files).filter(
     ([path]) =>
-      path.startsWith('/ort/') || path === release.graphs.display || path === release.graphs[model]
+      path.startsWith('/ort/') || path === release.graphs[detectorFor(model)] || path === release.graphs[model]
+  )
+}
+// GPU resources are optional. A missing or incomplete add-on must never
+// invalidate a verified installation of the reduced WASM reader.
+function gpuFiles(model) {
+  if (model === 'flash') return []
+  return Object.entries(release.files).filter(([path]) =>
+    path.startsWith('/gpu/') && (!path.endsWith('.bin') ||
+      path === '/gpu/display.bin' || path === '/gpu/' + model + '.bin')
   )
 }
 async function checksum(blob) {
@@ -83,7 +95,8 @@ async function checksum(blob) {
   return Array.from(new Uint8Array(buffer), (v) => v.toString(16).padStart(2, '0')).join('')
 }
 function proof(model) {
-  const code = ['pipeline', 'pixels', 'graphs', 'inference.worker'].map((k) => release.files['/src/' + k + '.js'].sha)
+  const code = ['pipeline', 'pixels', 'graphs', 'engine', 'acceleration', 'execution', 'inference.worker']
+    .map((k) => release.files['/src/' + k + '.js'].sha)
   return (
     location.origin +
     '/.checked/' +
@@ -97,7 +110,7 @@ export async function confirm(model) {
   await cache.put(proof(model), new Response('ok'))
   // Retire the previous version only after a real local scan has succeeded.
   const { readers, shared } = release.previous
-  await cache.delete(key({ sha: readers[model] }))
+  if (readers[model]) await cache.delete(key({ sha: readers[model] }))
   if (model === 'tiny') await cache.delete(key({ sha: readers.lite }))
   const remaining = new Set((await cache.keys()).map((r) => r.url))
   if (!Object.values(readers).some((sha) => remaining.has(key({ sha })))) {
@@ -116,7 +129,7 @@ export async function status() {
   const shell = await caches.open('uv-shell-' + release.id)
   const onDisk = new Set((await shell.keys()).map((k) => new URL(k.url).pathname))
   const missingShell = Object.entries(release.files).filter(
-    ([path]) => !/^\/(ort|weights)\//.test(path) && !onDisk.has(path)
+    ([path]) => !engine(path) && !onDisk.has(path)
   )
   const info = {}
   for (const profile of profiles) {
@@ -125,15 +138,18 @@ export async function status() {
     const reader = release.files[release.graphs[profile]]
     const checked = saved.has(proof(profile))
     const ready = !bytes && checked
-    info[profile] = { bytes, ready, partial: !ready && (checked || saved.has(key(reader))) }
+    const gpu = gpuFiles(profile)
+    const gpuBytes = gpu.reduce((n, [, f]) => n + (saved.has(key(f)) ? 0 : f.size), 0)
+    const hasGPU = gpu.some(([, f]) => saved.has(key(f)))
+    info[profile] = { bytes, ready, partial: !ready && (checked || saved.has(key(reader))), gpuBytes, hasGPU }
   }
   return info
 }
 
-export async function prepare(model, onProgress, signal) {
+export async function prepare(model, onProgress, signal, gpu = false) {
   const cache = await caches.open(CACHE)
   const missing = []
-  for (const [path, file] of required(model)) {
+  for (const [path, file] of (gpu ? gpuFiles(model) : required(model))) {
     const hit = await cache.match(key(file))
     if (hit && (await checksum(await hit.blob())) === file.sha) continue
     if (hit) await cache.delete(key(file))
@@ -183,7 +199,7 @@ export async function prepare(model, onProgress, signal) {
   const shell = await caches.open('uv-shell-' + release.id)
   const saved = new Set((await shell.keys()).map((k) => new URL(k.url).pathname))
   for (const path of Object.keys(release.files)) {
-    if (/^\/(ort|weights)\//.test(path) || saved.has(path)) continue
+    if (engine(path) || saved.has(path)) continue
     const r = await fetch(path)
     if (!r.ok || (await checksum(await r.clone().blob())) !== release.files[path].sha)
       throw Error('Reconnect to repair offline files.')
@@ -194,16 +210,28 @@ export async function prepare(model, onProgress, signal) {
       '/release.json',
       new Response(JSON.stringify(release), { headers: { 'Content-Type': 'application/json' } })
     )
-  if ((await status())[model].bytes) throw Error('Check available space and retry.')
+  const info = (await status())[model]
+  if (gpu ? info.gpuBytes : info.bytes) throw Error('Check available space and retry.')
+}
+
+export async function removeGPU() {
+  const cache = await caches.open(CACHE)
+  for (const [path, file] of Object.entries(release.files)) {
+    if (path.startsWith('/gpu/')) await cache.delete(key(file))
+  }
 }
 
 export async function remove(model) {
   const cache = await caches.open(CACHE)
-  const other = profiles.find((p) => p !== model)
-  const sibling = (await status())[other]
-  const keep = sibling.ready || sibling.partial
-  await cache.delete(proof(model))
-  for (const [path, file] of required(model)) {
-    if (!keep || path === release.graphs[model]) await cache.delete(key(file))
+  const local = await status()
+  const keep = new Set()
+  for (const p of profiles) {
+    if (p === model || !(local[p].ready || local[p].partial)) continue
+    for (const [, file] of required(p)) keep.add(file.sha)
+    if (local[p].hasGPU && await cache.match(key(release.files['/gpu/' + p + '.bin'])))
+      for (const [, file] of gpuFiles(p)) keep.add(file.sha)
   }
+  await cache.delete(proof(model))
+  for (const [, file] of [...required(model), ...gpuFiles(model)])
+    if (!keep.has(file.sha)) await cache.delete(key(file))
 }

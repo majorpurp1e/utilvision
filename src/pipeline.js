@@ -58,7 +58,7 @@ function decodeBoxes(im, rect, pad, output) {
 }
 
 // Field Paired: find a consistent screen and row before allowing any OCR.
-export async function locate(im, run) {
+export async function locate(im, run, flash = false) {
   let passes = 0
   async function detect(rect) {
     if (rect[2] <= rect[0] || rect[3] <= rect[1])
@@ -77,6 +77,13 @@ export async function locate(im, run) {
   }
   let first = await detect([0, 0, im.w, im.h]),
     threshold = 0.25
+  // Flash skips zoom only on a confident, contained, wide digit row.
+  if (flash && first.lcd.box && first.row.box && Math.min(first.lcd.p, first.row.p) >= 0.5) {
+    const [left, top, right, bottom] = first.lcd.box
+    const [x1, y1, x2, y2] = first.row.box
+    if (x1 >= left && y1 >= top && x2 <= right && y2 <= bottom && x2 - x1 > 0.4 * (right - left))
+      return answer('fast', first.lcd, first.row)
+  }
   if (first.strength < threshold) {
     const windows = [
       [0.2, 0.2, 0.8, 0.8],
@@ -192,9 +199,9 @@ export function decode({ data, dims }) {
   return { raw, confidence, reading: valid ? raw : '' }
 }
 
-export async function recognize(im, detector, reader) {
+export async function recognize(im, detector, reader, flash = false) {
   const start = performance.now()
-  const d = await locate(im, detector)
+  const d = await locate(im, detector, flash)
   const crop = selectCrop(im, d)
   const mid = performance.now()
   const ocr = crop ? decode(await reader(readerInput(crop))) : { reading: '', raw: '', confidence: 0 }

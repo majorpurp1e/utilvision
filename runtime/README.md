@@ -1,6 +1,6 @@
 # Reduced ONNX Runtime Web
 
-The web build serves a matching JavaScript loader and WASM binary compiled from [ONNX Runtime 1.22.0](https://github.com/microsoft/onnxruntime/tree/v1.22.0). The public JavaScript API comes from the pinned `onnxruntime-web` package. The [operator list](operators.config) covers the display detector, Tiny and Full together. The browser runs pre-optimized ORT graphs with SIMD and one or two CPU threads.
+The web build serves a matching JavaScript loader and WASM binary compiled from [ONNX Runtime 1.22.0](https://github.com/microsoft/onnxruntime/tree/v1.22.0). The public JavaScript API comes from the pinned `onnxruntime-web` package. The [operator list](operators.config) covers the display detector, Tiny and Full. Flash uses the same operators. The browser runs pre-optimized ORT graphs with SIMD and one, two or four CPU threads.
 
 ## Model conversion
 
@@ -15,9 +15,14 @@ ORT_CONVERT_ONNX_MODELS_TO_ORT_OPTIMIZATION_LEVEL=all \
   python3 -m onnxruntime.tools.convert_onnx_models_to_ort "$WORK/models" \
   --output_dir "$WORK/networks" --optimization_style Fixed --enable_type_reduction
 python3 runtime/pack.py "$WORK/networks" "$WORK/weights"
+python3 runtime/pack_flash.py "$WORK/networks" "$WORK/weights"
 ```
 
 Compare the generated operator and type list with `operators.config` after excluding comment lines. Rebuild with the new list whenever the graphs require different kernels. The packer records optimized graph checksums before packing. The [unpacker](../src/graphs.js) reconstructs each byte stream. [Release tests](../tests/release.test.mjs) compare these bytes to the recorded SHA-256 digests.
+
+### Flash weight storage
+
+The second packer uses the optimized display and Tiny graphs. For each eligible FP32 tensor, it groups 64 consecutive values under one FP32 scale, the largest absolute value divided by 127. It stores the rounded signed codes and those scales in UVQ1 files. Small, one-dimensional and unaligned tensors are copied unchanged. The browser expands the codes to FP32 before creating a session. Quantization changes the values, so Flash has separate tests for its expanded graphs and separate accuracy results.
 
 ## Runtime compilation
 

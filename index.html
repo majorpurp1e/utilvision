@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><!--COMMON-->
 <title>UtilVision · Meter reader</title>
-<meta name="description" content="Take a photo of a digital electricity meter and read the display in your browser. Choose Tiny or Full and scan offline.">
+<meta name="description" content="Read a digital electricity meter from a photo in your browser. Choose Flash, Tiny or Full and scan offline.">
 <script type="module" src="/src/reader.js"></script></head>
 <body><!--TOP-->
 <main class="wrap" id="main">
@@ -38,10 +38,16 @@
     <section class="panel" aria-label="Reader setup and result">
       <div class="row"><h2>Reading model</h2><button class="iconBtn" id="manage" aria-label="Manage downloads">{{Settings2}}</button></div>
       <div id="models" role="group" aria-label="Choose model">
+        <button id="flash" data-model="flash" aria-pressed="false"><span>Flash</span><small>Smallest</small></button>
         <button id="tiny" data-model="tiny" aria-pressed="true"><span>Tiny</span><small>Recommended</small></button>
-        <button id="full" data-model="full" aria-pressed="false"><span>Full</span><small>Highest accuracy</small></button>
+        <button id="full" data-model="full" aria-pressed="false"><span>Full</span><small>Most accurate</small></button>
       </div>
       <div id="setup">
+        <div class="engineRow">
+          <label for="engine">{{Cpu}} Engine</label>
+          <select id="engine" aria-describedby="engineState" disabled><option>Checking…</option></select>
+        </div>
+        <p id="engineState" role="status" hidden></p>
         <div class="modelInfo"><span id="modelDetail">Compact reader for everyday scans.</span><span id="size"></span></div>
         <button class="primary" id="run" disabled>{{Download}}<span id="runText">Preparing…</span></button>
         <div id="transfer" hidden><progress max="1" id="progress" aria-label="Model download"></progress><button class="textBtn" id="cancel">Cancel</button></div>

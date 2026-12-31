@@ -6,6 +6,8 @@ import * as lucide from 'lucide'
 import { template } from './chrome.mjs'
 import { revision, hashes, browserFiles, verifyHub } from './models.mjs'
 import { graphs } from '../src/graphs.js'
+import { overlay } from './overlay.mjs'
+import { restore } from '../src/overlay.js'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 process.chdir(root)
@@ -48,12 +50,16 @@ function compile(path) {
 for (const file of ['index.html', 'about.html', 'update.html']) compile(file)
 for (const file of [
   'benchmark.json',
+  'acceleration.js',
   'camera.js',
+  'engine.js',
+  'execution.js',
   'graphs.js',
   'icon-192.png',
   'icon-512.png',
   'inference.worker.js',
   'mark.svg',
+  'overlay.js',
   'pipeline.js',
   'pixels.js',
   'reader.js',
@@ -81,6 +87,8 @@ put(
 for (const file of ['glare', 'indoor', 'round', 'breaker']) copy('examples/' + file + '.png')
 const ort = 'node_modules/onnxruntime-web/dist/'
 copy('ort/ort.wasm.min.mjs', ort + 'ort.wasm.min.mjs')
+for (const file of ['ort.webgpu.min.mjs', 'ort-wasm-simd-threaded.jsep.mjs', 'ort-wasm-simd-threaded.jsep.wasm'])
+  copy('gpu/' + file, ort + file)
 for (const [file, sha] of Object.entries(browserFiles)) {
   const dest = file.replace(/^runtime\//, 'ort/reduced/')
   copy(dest, file)
@@ -99,6 +107,10 @@ for (const [k, hash] of Object.entries(hashes)) {
   const data = readFileSync('.' + path)
   if (digest(data) !== hash) throw Error('Unexpected source model ' + k)
   sources[path] = { size: data.length, sha: hash }
+  const base = readFileSync('.' + graphs[k])
+  const patch = overlay(base, data)
+  if (digest(restore(base, patch)) !== hash) throw Error('GPU reconstruction failed for ' + k)
+  put('gpu/' + k + '.bin', patch)
   writeFileSync('dist' + path, data)
 }
 if (process.env.VERCEL === '1' || process.argv.includes('--verify-hub')) await verifyHub(sources)
@@ -118,7 +130,7 @@ for (const file of ['ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']
   writeFileSync('dist/ort/' + file, data)
 }
 const worker = readFileSync('sw.js', 'utf8')
-const metadata = { version: '2.2', modelVersion: '2.1', revision, sources, graphs, previous, files }
+const metadata = { version: '2.3', modelVersion: '2.1', revision, sources, graphs, previous, files }
 const release = { id: digest(JSON.stringify(metadata) + worker).slice(0, 12), ...metadata }
 const json = JSON.stringify(release)
 // This live version check must stay outside the offline manifest, including on future releases.

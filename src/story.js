@@ -97,4 +97,7 @@ sizeChart('sizes', [['Lite', detector, Lite], ['Tiny', detector, Tiny]], ['Detec
   (bytes) => (bytes / 1e6).toFixed(2) + ' MB')
 sizeChart('installs', data.tinyInstallBytes, ['Runtime', 'detector and reader'],
   (bytes) => (bytes / 1048576).toFixed(2) + ' MiB')
+const { detectorBytes, readerBytes, runtimeBytes } = data.flash
+sizeChart('flashSizes', [['Tiny', ...data.tinyInstallBytes.at(-1).slice(1)], ['Flash', runtimeBytes, detectorBytes + readerBytes]],
+  ['Runtime', 'detector and reader'], bytes => (bytes / 1048576).toFixed(2) + ' MiB')
 connect().catch(() => {})

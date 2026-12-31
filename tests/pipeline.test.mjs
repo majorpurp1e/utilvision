@@ -39,6 +39,17 @@ test('letterboxing and OCR use different channel order, padding and scale', () =
   assert.deepEqual(region(im, [0, 0, 1, 1], 0.4, 0.5), [0, 0, 2, 1])
 })
 const im = { w: 32, h: 32, rgb: new Uint8Array(32 * 32 * 3) }
+test('only Flash skips zoom for a strong, contained row wider than 40% of the display', async () => {
+  const route = (flash, width, x = 320, score = 0.5) => locate(im, async () => ({
+    dims: [1, 6, 2], data: [320, x, 320, 320, 400, width, 200, 60, 0.9, 0, 0, score]
+  }), flash)
+  assert.equal((await route(true, 220)).passes, 1)
+  assert.equal((await route(true, 220)).route, 'fast')
+  assert.ok((await route(false, 220)).passes > 1)
+  assert.ok((await route(true, 160)).passes > 1)
+  assert.ok((await route(true, 220, 430)).passes > 1)
+  assert.ok((await route(true, 220, 320, 0.49)).passes > 1)
+})
 test('reject legacy one-class detectors and skip OCR on backgrounds', async () => {
   await assert.rejects(
     locate(im, async () => ({ data: [], dims: [1, 5, 1] })),

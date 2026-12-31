@@ -1,4 +1,6 @@
-import { connect, status, prepare, confirm, profiles, formatSize, remove, version } from './storage.js'
+import { connect, status, prepare, confirm, profiles, formatSize, remove, removeGPU, version } from './storage.js'
+import { cpuThreads, engineLabel, gpuMode, devicePolicy } from './acceleration.js'
+import { createSession, probeGPU } from './execution.js'
 import { cameraFor } from './camera.js'
 
 const $ = (id) => document.getElementById(id)
@@ -12,12 +14,62 @@ const examples = [
 const [photo, video, run] = [$('preview'), $('video'), $('run')]
 const downloadIcon = run.querySelector('svg')
 const nameOf = (k) => title(k)
+const descriptions = {
+  tiny: 'Compact reader for everyday scans.',
+  full: 'Our strongest model on development photos.',
+  flash: 'Fast CPU scans with WASM.'
+}
+const engineKey = (profile) => profile === 'flash' ? 'uv-flash-engine' : 'uv-engine'
+const engine = $('engine')
+const cpu = 'wasm' + cpuThreads()
+const policy = (profile) => devicePolicy(navigator.deviceMemory, matchMedia('(pointer: coarse)').matches, profile)
+let mode = cpu, session, gpuAvailable = false, pendingGPU, fallback = false
+
+function prefer(value, remember = false) {
+  if (mode !== value) closeEngine()
+  mode = value
+  engine.value = mode
+  fallback = false
+  if (remember) {
+    try { localStorage.setItem(engineKey(model), mode) } catch {}
+  }
+}
+
+function setupEngines(available, local, preferred) {
+  gpuAvailable = available
+  const options = cpuThreads('wasm2') === 1 ? ['wasm1'] : ['wasm2', 'wasm4']
+  if (available && preferred !== 'flash') {
+    options.unshift('webgpu')
+    if (policy(preferred).hybrid) options.unshift('hybrid')
+  }
+  engine.replaceChildren(...options.map((id) => new Option(engineLabel(id), id)))
+  let previous
+  try { previous = localStorage.getItem(engineKey(preferred)) } catch {}
+  const installed = local[preferred].ready || local[preferred].bytes === 0
+  const gpuSaved = !local[preferred].gpuBytes
+  const automatic = options.includes('hybrid') && (gpuSaved || (!installed && !navigator.connection?.saveData))
+  prefer(options.includes(previous) ? previous : automatic ? 'hybrid' : cpu)
+}
+
+function useGPU() {
+  return model !== 'flash' && gpuMode(mode) && gpuAvailable && (!saved?.[model]?.gpuBytes || navigator.onLine)
+}
+
+function needsGPU() {
+  return !savingGPU && !fallback && useGPU() && !!saved?.[model]?.gpuBytes
+}
+
+function switchToCPU() {
+  closeEngine()
+  prefer(cpu)
+  fallback = true
+  message('WebGPU unavailable. Switching to ' + engineLabel(cpu) + '…')
+}
 let model = 'tiny',
   saved,
   source = examples[0],
-  worker,
-  active,
   cancel,
+  savingGPU,
   blobURL
 const camera = cameraFor(video)
 let stream = false,
@@ -26,10 +78,7 @@ let stream = false,
   queuedScan
 let epoch = 0,
   busy = false,
-  reading = '',
-  sessionId = 0,
-  callId = 0
-const replies = new Map()
+  reading = ''
 const memory = {
   read() {
     try {
@@ -53,24 +102,28 @@ function message(text) {
   $('hint').textContent = text
 }
 function refresh() {
+  const transferring = !!(cancel || savingGPU)
   for (const m of profiles) {
     $(m).setAttribute('aria-pressed', String(model === m))
-    $(m).disabled = !!cancel
+    $(m).disabled = transferring
   }
   const info = saved?.[model],
     online = navigator.onLine
-  const ready = info?.ready
+  const ready = info?.ready && !needsGPU()
+  engine.disabled = !info || busy || transferring || !!stream || engine.options.length < 2
+  for (const option of engine.options)
+    if (gpuMode(option.value)) option.disabled = !online && !!info?.gpuBytes
+  if (!online && info?.gpuBytes && gpuMode(mode) && !busy && !savingGPU) prefer(cpu)
   $('connection').textContent = !saved
     ? 'Checking device…'
-    : ready
+    : info.ready
       ? 'Ready offline'
       : online
         ? 'Manage downloads'
         : 'Offline'
   $('statusBtn').classList.toggle('online', !!ready)
-  $('modelDetail').textContent =
-    model === 'tiny' ? 'Compact reader for everyday scans.' : 'Our strongest model on development photos.'
-  $('size').textContent = ready ? 'Saved · v2.2' : info ? formatSize(info.bytes) : ''
+  $('modelDetail').textContent = descriptions[model]
+  $('size').textContent = ready ? 'Saved · v2.3' : info ? formatSize(info.bytes + (needsGPU() ? info.gpuBytes : 0)) : ''
   $('runText').textContent = !info
     ? 'Preparing…'
     : cancel
@@ -83,21 +136,28 @@ function refresh() {
             : 'Read meter'
           : !online && info.bytes
             ? 'Connect to download'
-            : (info.partial ? 'Repair ' : 'Download ') + nameOf(model)
+            : info.ready ? 'Add WebGPU' : (info.partial ? 'Repair ' : 'Download ') + nameOf(model)
   downloadIcon.style.display = ready || busy ? 'none' : ''
   run.disabled = !info || (busy && !continuous) || (!online && !!info?.bytes)
   if (continuous) $('runText').textContent = 'Stop live scan'
-  $('manage').disabled = $('statusBtn').disabled = !info || !!cancel
-  $('transfer').hidden = !cancel
+  $('manage').disabled = $('statusBtn').disabled = !info || transferring
+  $('transfer').hidden = !transferring
+  $('cancel').textContent = savingGPU ? 'Cancel GPU' : 'Cancel'
   $('scanning').hidden = !busy || !!cancel
   $('zoom').hidden = !!stream
   $('live').disabled = !!stream
 }
 function promptForModel() {
   if (!saved) return
-  if (saved[model].ready) message('Ready offline. Run a scan or choose a different photo.')
+  if (needsGPU()) message(saved[model].ready
+    ? 'Add GPU acceleration or keep scanning with WASM.'
+    : 'Includes offline WASM fallback. Choose WASM for a smaller download.')
+  else if (saved[model].ready && mode === 'hybrid') message('Hybrid compares both engines on the round meter example.')
+  else if (saved[model].ready && mode === 'webgpu') message('WebGPU may take a few seconds to start.')
+  else if (saved[model].ready) message('Ready offline. Run a scan or choose a different photo.')
   else if (!navigator.onLine && saved[model].bytes)
     message('Choose a saved model or reconnect to download this one.')
+  else if (model === 'flash') message('Lower accuracy than Tiny. Check each digit.')
   else message('One download includes the reader and offline examples.')
 }
 function resetResult() {
@@ -112,51 +172,43 @@ function resetResult() {
   $('crop').width = $('overlay').width = 0
 }
 function closeEngine() {
-  sessionId++
-  worker?.terminate()
-  worker = active = null
-  for (const { reject } of replies.values()) reject(Error('Reader closed'))
-  replies.clear()
+  session?.close()
+  session = null
+  $('engineState').hidden = true
+  $('engineState').dataset.phase = 'idle'
 }
-function request(payload) {
-  if (!worker) {
-    const w = new Worker('/src/inference.worker.js', { type: 'module' })
-    worker = w
-    w.onmessage = ({ data }) => {
-      const call = replies.get(data.id)
-      if (!call) return
-      replies.delete(data.id)
-      if (data.error) call.reject(Error(data.error))
-      else call.resolve(data.result)
-    }
-    w.onerror = () => {
-      if (w === worker) closeEngine()
-    }
-  }
-  const id = ++callId
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      if (replies.has(id)) closeEngine()
-    }, 90000)
-    replies.set(id, {
-      resolve: (value) => {
-        clearTimeout(timer)
-        resolve(value)
-      },
-      reject: (error) => {
-        clearTimeout(timer)
-        reject(error)
-      }
-    })
-    worker.postMessage({ ...payload, model, id }, payload.image ? [payload.image.data.buffer] : [])
+function engineChanged({ phase, cpuMs, gpuMs }) {
+  const state = $('engineState')
+  const comparison = mode === 'hybrid' && cpuMs && gpuMs ?
+    ' · Example ' + Math.round(cpuMs) + ' ms CPU / ' + Math.round(gpuMs) + ' ms GPU' : ''
+  state.dataset.phase = phase
+  state.hidden = phase === 'idle'
+  state.textContent = {
+    idle: '',
+    checking: 'Checking WASM speed on the round meter…',
+    warming: mode === 'hybrid' ? 'WASM ready · Checking WebGPU…' : 'Checking WebGPU…',
+    ready: 'WebGPU ready' + comparison,
+    slower: 'Using WASM' + comparison,
+    failed: 'WebGPU unavailable · Using WASM'
+  }[phase]
+  fallback = phase === 'failed'
+}
+function reader() {
+  return session ??= createSession({
+    model, mode, cpu: gpuMode(mode) ? cpu : mode, serial: policy(model).serial,
+    build: version(), changed: engineChanged
   })
 }
-async function activate() {
-  if (active === model) return
-  const generation = sessionId,
-    desired = model
-  const r = await request({ type: 'load' })
-  if (generation === sessionId && r.model === desired) active = desired
+function warm() {
+  // A slow adapter probe must not block opening a saved WASM reader.
+  if (pendingGPU && !busy && !savingGPU && saved) {
+    setupEngines(pendingGPU, saved, model)
+    pendingGPU = null
+    refresh()
+    if (!stream && $('details').hidden) promptForModel()
+  }
+  if (mode === 'hybrid' && !savingGPU && !fallback && saved?.[model]?.ready && !saved[model].gpuBytes && !busy && !document.hidden)
+    reader().schedule(continuous)
 }
 function getImage(input) {
   const w = input.videoWidth || input.naturalWidth,
@@ -214,7 +266,7 @@ function show(data, image) {
     (data.confidence < 0.9 || data.route === 'confirmed_digits' || (example && example[2] !== reading))
   $('reading').textContent = reading || '—'
   $('copy').disabled = !reading
-  $('resultModel').textContent = nameOf(data.model) + ' · v2.2'
+  $('resultModel').textContent = nameOf(data.model) + ' · v2.3'
   $('resultTitle').textContent = reading
     ? uncertain
       ? 'Check reading'
@@ -236,6 +288,7 @@ function show(data, image) {
   $('compare').hidden = !example
   $('reference').textContent = example ? example[2] || 'No reading' : ''
   $('times').textContent =
+    (data.backend === 'webgpu' ? 'WebGPU' : engineLabel('wasm' + data.threads)) + ' · ' +
     Math.round(data.detectMs) +
     ' ms detection · ' +
     Math.round(data.readMs) +
@@ -254,14 +307,14 @@ async function scan() {
     if (!stream) await photo.decode()
     if (token !== epoch) return
     const canvas = getImage(stream ? video : photo)
-    message(active === model ? 'Reading on this device…' : 'Starting ' + nameOf(model) + '…')
-    await activate()
-    if (token !== epoch) return
+    message(mode === 'webgpu' && session?.phase !== 'ready' && !saved[model].gpuBytes
+      ? 'Checking WebGPU on this device…' : 'Reading on this device…')
     const image = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height)
-    const result = await request({ type: 'scan', image })
+    const result = await reader().scan(image, { cpuOnly: !!saved[model].gpuBytes, live: continuous })
     if (token !== epoch) return
     show(result, canvas)
-    message(continuous ? 'Scanning live. Capture to keep a still photo.' : 'Completed on this device.')
+    message(continuous ? 'Scanning live. Capture to keep a still photo.' :
+      fallback ? 'Completed with WASM.' : 'Completed on this device.')
     if (!continuous && innerWidth < 760) $('result').scrollIntoView({ block: 'nearest' })
   } catch (e) {
     if (token === epoch) {
@@ -279,23 +332,13 @@ async function scan() {
   } finally {
     busy = false
     refresh()
+    warm()
     if (continuous && stream) loop = setTimeout(scan, 500)
     else if (queuedScan === epoch) {
       queuedScan = null
       scan()
     }
   }
-}
-async function verifyReader() {
-  await activate()
-  const fixture = new Image()
-  fixture.src = '/examples/round.png'
-  await fixture.decode()
-  const canvas = getImage(fixture)
-  const image = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height)
-  const check = await request({ type: 'scan', image })
-  if (check.reading !== examples[0][2])
-    throw Error('This browser failed the example check. Try another browser.')
 }
 async function install() {
   const controller = new AbortController()
@@ -305,19 +348,32 @@ async function install() {
   refresh()
   $('progress').value = 0
   try {
-    await prepare(
-      model,
-      (n, total) => {
-        $('progress').value = n / total
-        message(formatSize(n) + ' of ' + formatSize(total) + ' · Keep this tab open')
-      },
-      controller.signal
-    )
-    message('Checking the reader on this device…')
-    controller.signal.throwIfAborted()
-    await verifyReader()
-    controller.signal.throwIfAborted()
-    await confirm(model)
+    const { signal } = controller
+    const gpu = mode === 'webgpu' && useGPU()
+    const base = saved[model].bytes
+    const total = base + (gpu ? saved[model].gpuBytes : 0)
+    const progress = (n) => {
+      $('progress').value = total ? n / total : 1
+      message(formatSize(n) + ' of ' + formatSize(total) + ' · Keep this tab open')
+    }
+    if (!saved[model].ready) {
+      await prepare(model, progress, signal)
+      message('Checking the offline reader…')
+      signal.throwIfAborted()
+      await reader().verifyCPU()
+      signal.throwIfAborted()
+      await confirm(model)
+    }
+    if (gpu) {
+      try {
+        await prepare(model, (n) => progress(base + n), signal, true)
+        signal.throwIfAborted()
+      } catch (error) {
+        signal.throwIfAborted()
+        switchToCPU()
+      }
+    }
+    signal.throwIfAborted()
     navigator.storage?.persist?.().catch(() => false)
     memory.save(model)
     return true
@@ -336,35 +392,96 @@ async function install() {
     refresh()
   }
 }
+// The optional runtime must never delay a first photo on a slow connection.
+// Keep the verified WASM session alive during download, cancellation and retry.
+async function saveAcceleration() {
+  const controller = new AbortController()
+  const { signal } = controller
+  savingGPU = controller
+  const state = $('engineState')
+  state.hidden = false
+  state.dataset.phase = 'saving'
+  state.textContent = 'Saving WebGPU · WASM ready'
+  $('progress').value = 0
+  refresh()
+  let success = false
+  try {
+    await prepare(model, (done, total) => {
+      if (signal.aborted) return
+      $('progress').value = total ? done / total : 1
+    }, signal, true)
+    signal.throwIfAborted()
+    success = true
+  } catch {
+    // An incomplete add-on can be resumed without downloading WASM again.
+  } finally {
+    try {
+      saved = await status()
+    } catch {
+      success = false
+    }
+    savingGPU = null
+    if (success && !saved[model].gpuBytes) {
+      state.hidden = true
+      state.dataset.phase = 'idle'
+      warm()
+    } else {
+      // The in-flight worker already uses the CPU setting. Keep its frame.
+      mode = cpu
+      engine.value = mode
+      fallback = true
+      state.dataset.phase = 'failed'
+      state.textContent = signal.aborted ? 'GPU download canceled · Using WASM' : 'WebGPU unavailable · Using WASM'
+    }
+    refresh()
+  }
+}
 run.onclick = async () => {
   if (continuous) {
     stopCamera()
     resetResult()
     return
   }
-  if (!saved[model].ready && !(await install())) return
+  if ((!saved[model].ready || (mode === 'webgpu' && needsGPU())) && !(await install())) return
+  if (mode === 'hybrid' && needsGPU()) void saveAcceleration()
   await scan()
 }
 $('cancel').onclick = () => {
+  if (savingGPU) {
+    savingGPU.abort()
+    return
+  }
   cancel?.abort()
   closeEngine()
 }
 
 function choose(m) {
-  if (cancel || !saved) return
+  if (cancel || savingGPU || !saved) return
   epoch++
   resetResult()
   warn()
-  if (busy) closeEngine()
   stopCamera()
+  if (busy || m !== model) {
+    closeEngine()
+    fallback = false
+  }
+  if (m !== model && (m === 'flash' || model === 'flash')) setupEngines(gpuAvailable, saved, m)
   model = m
   if (saved[model].ready) memory.save(model)
-  promptForModel()
   refresh()
+  promptForModel()
+  warm()
 }
 for (const m of profiles) $(m).onclick = () => choose(m)
+engine.onchange = () => {
+  if (busy || stream || !saved) return
+  closeEngine()
+  prefer(engine.value, true)
+  choose(model)
+}
 
 function stopCamera() {
+  const wasLive = continuous
   clearTimeout(loop)
   camera.stop()
   stream = false
@@ -375,6 +492,7 @@ function stopCamera() {
   epoch++
   promptForModel()
   refresh()
+  if (wasLive) warm()
 }
 async function select(item, url) {
   stopCamera()
@@ -458,15 +576,19 @@ async function startCamera(live, flip = false) {
   }
 }
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) session?.suspend()
+  else warm()
   if (document.hidden && stream) {
     stopCamera()
     resetResult()
   }
 })
 window.addEventListener('pagehide', () => {
+  savingGPU?.abort()
   stopCamera()
   closeEngine()
 })
+window.addEventListener('pageshow', warm)
 const frame = $('frame')
 frame.ondragover = (e) => {
   e.preventDefault()
@@ -531,6 +653,26 @@ async function manage() {
     row.append(label, btn)
     $('downloads').append(row)
   }
+  if (profiles.some((m) => saved[m].hasGPU)) {
+    const row = document.createElement('div')
+    row.className = 'row'
+    row.textContent = 'WebGPU files'
+    const btn = document.createElement('button')
+    btn.textContent = 'Remove'
+    btn.onclick = async () => {
+      btn.disabled = true
+      epoch++
+      stopCamera()
+      closeEngine()
+      prefer(cpu, true)
+      await removeGPU()
+      await manage()
+      refresh()
+      promptForModel()
+    }
+    row.append(btn)
+    $('downloads').append(row)
+  }
   if (await caches.has('utilvision-models-v2')) {
     const row = document.createElement('div'),
       btn = document.createElement('button')
@@ -544,7 +686,7 @@ async function manage() {
     row.append(btn)
     $('downloads').append(row)
   }
-  $('storageInfo').textContent = 'Shared detector and examples · Build ' + version()
+  $('storageInfo').textContent = 'Shared WASM runtime and examples · Build ' + version()
   if (!$('storage').open) $('storage').showModal()
 }
 $('statusBtn').onclick = $('manage').onclick = manage
@@ -558,16 +700,24 @@ window.addEventListener('offline', () => {
 })
 async function init() {
   try {
+    const probe = probeGPU()
     const local = await connect()
-    const last = memory.read()
-    const preferred = profiles.includes(last) ? last : 'tiny'
+    const link = new URLSearchParams(location.search).get('model')
+    const linked = profiles.includes(link) && (navigator.onLine || local[link].ready || !local[link].bytes)
+    const last = linked ? link : memory.read()
+    let preferred = profiles.includes(last) ? last : 'tiny'
+    if (!linked && !local[preferred].ready && local[preferred].bytes)
+      preferred = profiles.find((m) => local[m].ready || !local[m].bytes) || preferred
+    const installed = local[preferred].ready
+    setupEngines(installed ? null : await probe, local, preferred)
     // Recheck updated, fully cached graphs offline. The active reader is loaded last.
     for (const p of [...profiles.filter((p) => p !== preferred), preferred]) {
       if (local[p].ready || local[p].bytes !== 0) continue
+      if (p !== model) closeEngine()
       model = p
       message('Checking saved ' + nameOf(p) + ' on this device…')
       try {
-        await verifyReader()
+        await reader().verifyCPU()
         await confirm(p)
       } catch {
         closeEngine()
@@ -575,10 +725,14 @@ async function init() {
     }
     saved = await status()
     choose(
-      saved[preferred].ready
+      linked || saved[preferred].ready
         ? preferred
         : profiles.find((m) => saved[m].ready) || (saved[preferred].partial ? preferred : 'tiny')
     )
+    if (installed) {
+      pendingGPU = await probe
+      warm()
+    }
   } catch (err) {
     warn(err.message)
     $('connection').textContent = 'Setup unavailable'

@@ -1,6 +1,6 @@
 {
-  "edition": "2026-12-31",
-  "cohort": "Development images used to refine the pipeline. Fixed inputs within each comparison. Chrome replay for Tiny and Full, native OCR for the parent and crop comparisons.",
+  "edition": "2027-01-01",
+  "cohort": "Development images used to refine the pipeline. Fixed inputs within each comparison. Chrome replay for Flash, Tiny and Full, native OCR for the parent and crop comparisons.",
   "meters": 168,
   "backgrounds": 72,
   "modelBytes": {
@@ -10,8 +10,15 @@
   },
   "tinyInstallBytes": [
     ["v2.1", 11279369, 9289979],
-    ["v2.2", 1359168, 10143760]
+    ["v2.3", 1359168, 10143760]
   ],
+  "flash": {
+    "detectorBytes": 3173292,
+    "readerBytes": 2473436,
+    "runtimeBytes": 1359168,
+    "singlePassImages": 124,
+    "results": ["Flash", 146, 142, 19, 3, 0]
+  },
   "columns": [
     "Method",
     "Numeric matches",

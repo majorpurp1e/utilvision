@@ -14,6 +14,8 @@ export const browserFiles = {
   'runtime/ort-wasm-simd-threaded.wasm': 'fe48f94d1c659194ffaee796d830f52c1db8f0bf80d08d540898d6efbab64e66',
   'weights/display.uvp': '800e98ef2942c824ff5ed87464d98f8809e8e1dc971065941cd6034eeeaf72c4',
   'weights/tiny.uvp': '44b0b6d268880bd554695cec9a268468d5b5a71c3cd4e4403614a55f932773b7',
+  'weights/flash-display.uvq': 'cd5e044e6a9558fdb86d8d65d30421c36e01df1a4e0357182bf700634544454a',
+  'weights/flash.uvq': 'c7e438a186828d54c6805688a76e140aec1d0a5402e99e62f4e25a3165f4ba98',
   'weights/full.ort': 'b8302516ad0f4c7d87a71c59feec0cdb8d2a68b9136f04df357f315bc52ff769'
 }
 

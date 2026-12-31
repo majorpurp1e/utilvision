@@ -1,54 +1,35 @@
-import * as ort from '/ort/ort.wasm.min.mjs'
+import { openEngine } from './engine.js'
 import { recognize } from './pipeline.js'
 import { fromRGBA } from './pixels.js'
-import { graphs, unpack } from './graphs.js'
+import { cpuThreads, hardwareAdapter } from './acceleration.js'
+import { detectorFor } from './graphs.js'
 
-ort.env.wasm.wasmPaths = new URL('/ort/reduced/', self.location.origin).href
-ort.env.wasm.numThreads = self.crossOriginIsolated && navigator.hardwareConcurrency >= 4 ? 2 : 1
-ort.env.wasm.proxy = false
-ort.env.logLevel = 'error'
+let detector, reader, profile, engine, backend, threads
 
-let detector, reader, profile
-async function session(file) {
-  const path = graphs[file]
-  const response = await fetch(path)
-  if (!response.ok) throw Error('Download the model before scanning.')
-  const buffer = await response.arrayBuffer()
-  const bytes = path.endsWith('.uvp') ? unpack(buffer) : new Uint8Array(buffer)
-  // These ORT graphs were optimized ahead of time for the reduced WASM build.
-  return ort.InferenceSession.create(bytes, {
-    executionProviders: ['wasm'],
-    graphOptimizationLevel: 'disabled'
-  })
-}
-function forward(net, shape) {
-  return async (data) => {
-    const tensor = new ort.Tensor('float32', data, shape)
-    const output = await net.run({ [net.inputNames[0]]: tensor })
-    return output[net.outputNames[0]]
-  }
-}
-
-async function handle({ type, model, image }) {
+async function handle({ type, model, image, mode }) {
+  if (type === 'probe') return (await hardwareAdapter())?.level || null
   if (type === 'load') {
-    if (!['full', 'tiny'].includes(model)) throw Error('Unknown model')
-    detector ??= await session('display')
-    if (model !== profile) {
-      if (reader) await reader.release()
-      reader = null
-      profile = null
-      reader = await session(model)
-      profile = model
+    if (!['full', 'tiny', 'flash'].includes(model)) throw Error('Unknown model')
+    if (model === 'flash' && mode === 'webgpu') throw Error('Flash requires WASM')
+    if (profile && profile !== model) throw Error('Start a new worker for this reader')
+    if (!engine) {
+      backend = mode === 'webgpu' ? mode : 'wasm'
+      threads = backend === 'webgpu' ? 1 : cpuThreads(mode)
+      engine = await openEngine(backend, threads)
     }
-    return { model, threads: ort.env.wasm.numThreads }
+    detector ??= await engine.session(detectorFor(model))
+    reader ??= await engine.session(model)
+    profile = model
+    return { model, threads, backend }
   }
   if (!reader || model !== profile) throw Error('Select a downloaded reader first')
   const result = await recognize(
     fromRGBA(image),
-    forward(detector, [1, 3, 640, 640]),
-    forward(reader, [1, 3, 96, 320])
+    engine.forward(detector, [1, 3, 640, 640]),
+    engine.forward(reader, [1, 3, 96, 320]),
+    model === 'flash'
   )
-  return { ...result, model }
+  return { ...result, model, threads, backend }
 }
 
 let pending = Promise.resolve()

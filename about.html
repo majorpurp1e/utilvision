@@ -7,7 +7,7 @@
 <body><!--TOP-->
 <main id="main" class="wrap story">
 <section class="storyIntro">
- <div><span class="eyebrow">Engineering notes &nbsp;/&nbsp; v2.2</span>
+ <div><span class="eyebrow">Engineering notes &nbsp;/&nbsp; v2.3</span>
  <h1>From photo to digits</h1><p>Electricity meters are full of numbers. The hard part is choosing which ones to read.</p></div>
  <a href="/" class="primary">{{ScanLine}}Try the reader</a>
 </section>
@@ -74,9 +74,10 @@
   <h2>What counts as correct?</h2>
   <p>A numeric match allows equivalent values such as 00037 and 37. An exact match also requires every character to agree. Unread images count toward the total.</p>
   <div class="scroll"><table>
-   <caption>Chrome replay on 168 meter photos and 72 backgrounds · 31 December 2026</caption>
+   <caption>Chrome replay on 168 meter photos and 72 backgrounds</caption>
    <thead><tr><th scope="col">Model</th><th scope="col">Numeric</th><th scope="col">Exact</th><th scope="col">Wrong value</th><th scope="col">Unread</th><th scope="col">Background reads</th></tr></thead>
-   <tbody><tr><th scope="row">Tiny</th><td>149 / 168</td><td>145 / 168</td><td>18</td><td>1</td><td>0 / 72</td></tr>
+   <tbody><tr><th scope="row">Flash</th><td>146 / 168</td><td>142 / 168</td><td>19</td><td>3</td><td>0 / 72</td></tr>
+   <tr><th scope="row">Tiny</th><td>149 / 168</td><td>145 / 168</td><td>18</td><td>1</td><td>0 / 72</td></tr>
    <tr><th scope="row">Full</th><td>157 / 168</td><td>155 / 168</td><td>10</td><td>1</td><td>0 / 72</td></tr></tbody></table></div>
   <p class="footnote">We used these same photos to refine crop selection and compare models. These results describe development performance. Accuracy on new devices and locations may differ. <a href="/src/benchmark.json">View aggregate data {{ArrowUpRight}}</a></p>
   <div class="caution">{{ScanEye}}<div><h3>Check the display before using a reading</h3><p>Glare, stacked rows and faint decimal points can change the result. A clear sequence of digits can still describe the wrong register. The reader cannot verify a bill or determine which tariff applies.</p></div></div>
@@ -88,17 +89,34 @@
     <p>The runtime shrank from 10.76 to 1.30 MiB. The optimized graphs grew slightly, even after packing weights that convert back to FP32 exactly.</p>
     <p>We replayed 240 development images in Chrome. Both readers returned the same digits, confidence scores and blank results as before.</p>
   </div>
-  <figure class="plot"><h3>Tiny on this device</h3>
-    <figcaption>Uncompressed files for one installation · excludes the app and examples</figcaption>
+  <figure class="plot"><h3>Tiny with WebAssembly</h3>
+    <figcaption>Uncompressed files · excludes WebGPU, the app and examples</figcaption>
     <div id="installs" class="barchart"></div>
     <div class="sizeKey"><span>Runtime</span><span>Detector and reader</span></div>
     <p class="insight">Tiny saves 8.65 MiB of storage, a 44% reduction. Transfer sizes depend on network compression.</p>
   </figure>
 </section>
+<section class="chapter" id="flash">
+  <div class="chapterText">
+    <span class="eyebrow">06 / Flash</span><h2>When one look is enough</h2>
+    <p>Flash uses Tiny’s 640 × 640 detector and PP-OCRv4 Mobile reader. We store groups of 64 weights as signed 8-bit integers with a shared scale. The browser expands them to FP32 before running the models in WebAssembly.</p>
+    <p>Flash can skip a second detector pass when both boxes score at least 0.5 and the digit row sits entirely inside the display, spanning more than 40% of its width. Otherwise it uses the usual crop checks.</p>
+    <p>Flash used one pass on 124 of 240 development images. With four CPU threads, median repeat time fell from 708 to 452 ms. Flash read three fewer meters correctly than Tiny.</p>
+    <div class="links"><a href="/?model=flash#models">Try Flash {{ArrowRight}}</a></div>
+  </div>
+  <figure class="plot"><h3>What the browser saves</h3>
+    <figcaption>WebAssembly · excludes the app and examples</figcaption>
+    <div id="flashSizes" class="barchart"></div>
+    <div class="sizeKey"><span>Runtime</span><span>Detector and reader</span></div>
+    <p class="insight">Flash saves 39% of the space Tiny uses. The two models share the same 28-operator runtime.</p>
+  </figure>
+</section>
 <section class="chapter" id="models">
   <div class="chapterText">
-    <span class="eyebrow">06 / Deployment</span><h2>One download, local scans</h2>
-    <p>The app saves optimized ORT graphs and runs them in a Web Worker. Both readers share the detector and runtime. After Tiny, adding Full takes another 59.30 MiB.</p>
+    <span class="eyebrow">07 / Deployment</span><h2>One download, local scans</h2>
+    <p>Tiny and Full offer Hybrid on compatible devices. You can scan with WebAssembly while the browser saves and tests WebGPU. WebGPU has to read the example correctly twice and cut the repeat scan time by more than 10% to take over.</p>
+    <p>On phones with limited memory, taking a photo takes priority over the GPU check. If the GPU disconnects, WebAssembly retries the same frame offline.</p>
+    <p>The engines use different graph formats. We save the weights once and reconstruct the original ONNX files using small companion files. Tiny and Full share the same detector. Flash uses its own compact weights and stays on WebAssembly.</p>
     <p>To try it, download Tiny, close the tab, go offline and reopen the reader. Try an example you haven’t opened yet.</p>
     <div class="links"><a href="https://github.com/majorpurp1e/utilvision">Source code {{ArrowUpRight}}</a><a href="https://huggingface.co/majorpurple/utilvision-onnx/tree/@@MODEL_REVISION@@/v2.1" id="hub">Hugging Face · v2.1 {{ArrowUpRight}}</a></div>
   </div>
@@ -106,22 +124,28 @@
     <a href="https://huggingface.co/majorpurple/utilvision-onnx/resolve/@@MODEL_REVISION@@/v2.1/display.onnx?download=true">Shared detector <span>5.18 MiB</span>{{Download}}</a>
     <a href="https://huggingface.co/majorpurple/utilvision-onnx/resolve/@@MODEL_REVISION@@/v2.1/tiny.onnx?download=true">Tiny reader <span>3.68 MiB</span>{{Download}}</a>
     <a href="https://huggingface.co/majorpurple/utilvision-onnx/resolve/@@MODEL_REVISION@@/v2.1/full.onnx?download=true">Full reader <span>59.19 MiB</span>{{Download}}</a>
+    <h3>Flash browser files</h3><p>The two UVQ files contain the packed graphs. Use the decoder in the source repository to expand them for ONNX Runtime.</p>
+    <a href="/weights/flash-display.uvq?download=1" download>Flash detector <span>3.03 MiB</span>{{Download}}</a>
+    <a href="/weights/flash.uvq?download=1" download>Flash reader <span>2.36 MiB</span>{{Download}}</a>
     <a href="/release.json">Release manifest <span>SHA-256</span>{{ArrowUpRight}}</a>
   </div>
 </section>
 <section class="measure" id="browserBench">
-  <span class="eyebrow">07 / Browser measurements</span><h2>What a scan costs</h2>
-  <p>We alternated the original and reduced runtimes in Chrome. The first scan includes starting a worker, loading the models and reading the round meter. Repeat scans cover all four examples.</p>
+  <span class="eyebrow">08 / Browser measurements</span><h2>First scan or repeat scans?</h2>
+  <p>These measurements isolate each engine. Flash started fastest on this laptop. Once WebGPU finished compiling its shaders, Tiny gave the fastest repeat scans. Hybrid saves the same files as WebGPU and can use WebAssembly during startup.</p>
   <div class="scroll"><table>
-    <caption>Chrome 159, headless · Windows · AMD Ryzen 7 6800H · Two WebAssembly threads</caption>
-    <thead><tr><th scope="col">Reader</th><th scope="col">Runtime and weights</th><th scope="col">First scan</th><th scope="col">Repeat scan</th></tr></thead>
-    <tbody><tr><th scope="row">Tiny · v2.1</th><td>19.62 MiB</td><td>1.72 s</td><td>1.09 s</td></tr>
-    <tr><th scope="row">Tiny · v2.2</th><td>10.97 MiB</td><td>1.40 s</td><td>1.07 s</td></tr>
-    <tr><th scope="row">Full · v2.1</th><td>75.13 MiB</td><td>3.25 s</td><td>2.16 s</td></tr>
-    <tr><th scope="row">Full · v2.2</th><td>65.83 MiB</td><td>2.63 s</td><td>2.14 s</td></tr></tbody>
+    <caption>Chrome 159 · Windows · Ryzen 7 6800H · GeForce RTX 3060 Laptop GPU</caption>
+    <thead><tr><th scope="col">Reader and engine</th><th scope="col">First scan</th><th scope="col">Repeat scan</th><th scope="col">Saved files</th><th scope="col">Est. transfer</th></tr></thead>
+    <tbody><tr><th scope="row">Flash · WASM 4 threads</th><td>0.80 s</td><td>452 ms</td><td>6.68 MiB</td><td>4.92 MiB</td></tr>
+    <tr><th scope="row">Tiny · WASM 2 threads</th><td>1.51 s</td><td>1,084 ms</td><td>10.97 MiB</td><td>9.03 MiB</td></tr>
+    <tr><th scope="row">Tiny · WASM 4 threads</th><td>1.13 s</td><td>708 ms</td><td>10.97 MiB</td><td>9.03 MiB</td></tr>
+    <tr><th scope="row">Tiny · WebGPU</th><td>6.04 s</td><td>144 ms</td><td>33.16 MiB</td><td>14.06 MiB</td></tr>
+    <tr><th scope="row">Full · WASM 2 threads</th><td>2.63 s</td><td>2,159 ms</td><td>65.83 MiB</td><td>57.24 MiB</td></tr>
+    <tr><th scope="row">Full · WASM 4 threads</th><td>1.88 s</td><td>1,283 ms</td><td>65.83 MiB</td><td>57.24 MiB</td></tr>
+    <tr><th scope="row">Full · WebGPU</th><td>6.88 s</td><td>264 ms</td><td>88.50 MiB</td><td>62.72 MiB</td></tr></tbody>
   </table></div>
-  <p class="footnote">Sizes count uncompressed files for one reader. The app and examples add about 4 MiB. Times are medians of four fresh starts and 16 repeat scans per configuration, using local files and decoded images. Network transfers and screen rendering are excluded. We haven’t measured physical phones yet.</p>
-  <p class="footnote">Tiny is the default for a smaller download. Full read eight more meter values correctly in the development comparison.</p>
+  <p class="footnote">Medians of two first scans of the round meter with fresh workers and 12 repeat scans across the three meter examples. Local files and decoded images were ready before timing. A training job shared this laptop. Results vary by hardware and load. We haven’t timed physical phones.</p>
+  <p class="footnote">Estimates use Brotli quality 3. WebGPU sizes include the offline fallback. The app and four examples add about 4 MiB. For Tiny and Full, the three engine configurations agreed on readings and blanks across 168 meters and 72 backgrounds.</p>
 </section>
 <section class="sources" id="credits">
   <h2>Example credits</h2>

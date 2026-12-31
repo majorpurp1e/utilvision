@@ -1,8 +1,13 @@
 {
-  "edition": "2026-12-25",
-  "cohort": "Development images used to refine the pipeline. Native OCR, fixed model inputs within each comparison.",
+  "edition": "2026-12-31",
+  "cohort": "Development images used to refine the pipeline. Fixed inputs within each comparison. Chrome replay for Tiny and Full, native OCR for the parent and crop comparisons.",
   "meters": 168,
   "backgrounds": 72,
+  "modelBytes": {
+    "detector": 5431908,
+    "Lite": 7607327,
+    "Tiny": 3858071
+  },
   "columns": [
     "Method",
     "Numeric matches",
@@ -47,7 +52,7 @@
   ],
   "readers": [
     [
-      "Lite",
+      "Tiny",
       149,
       145,
       18,

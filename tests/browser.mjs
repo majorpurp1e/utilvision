@@ -8,7 +8,7 @@ const origin = new URL(process.env.BASE_URL || 'http://127.0.0.1:4175').origin
 const profileRoot = resolve(tmpdir(), 'uv-test-')
 const failures = [],
   requests = []
-const results = { lite: ['00037', '00001', '02002.5', '—'], full: ['00037', '00001', '020025', '—'] }
+const results = { tiny: ['00037', '00001', '02002.5', '—'], full: ['00037', '00001', '020025', '—'] }
 const profile = await mkdtemp(profileRoot)
 let ctx, page
 async function open(offline = false) {
@@ -72,7 +72,7 @@ async function examples(model) {
     await result(results[model][i])
     assert.equal(await page.locator('#compare').isVisible(), true)
     assert.equal(await page.locator('#copy').isDisabled(), key === 'breaker')
-    if (key === 'indoor' && model === 'lite') assert.equal(await text('#resultTitle'), 'Check reading')
+    if (key === 'indoor' && model === 'tiny') assert.equal(await text('#resultTitle'), 'Check reading')
     if (key === 'breaker') assert.equal(await text('#resultTitle'), 'No display found')
   }
   console.log(model, 'all four references checked')
@@ -130,6 +130,9 @@ async function verifyOffline(model) {
   await page.keyboard.press('Escape')
   await page.goto(origin + '/about.html')
   await page.locator('#readers .plotRow').first().waitFor()
+  assert.equal(await text('#readers .plotRow:first-child span'), 'Tiny')
+  assert.deepEqual(await page.locator('#sizes strong').allTextContents(), ['13.04 MB', '9.29 MB'])
+  assert.match(await page.locator('#hub').getAttribute('href'), /\/tree\/[a-f0-9]{40}\/v2\.1$/)
   await page.locator('#steps button').last().press('Enter')
   assert.equal(await text('#stepHeading'), 'Read every digit')
   await viewport()
@@ -150,7 +153,7 @@ async function remove(index) {
 }
 async function verify() {
   await open()
-  assert.equal(await text('#runText'), 'Download Lite')
+  assert.equal(await text('#runText'), 'Download Tiny')
   await page.evaluate(async () => {
     await caches.open('utilvision-models-v2')
   })
@@ -179,7 +182,7 @@ async function verify() {
   assert(!requests.includes('/weights/full.onnx'))
   await ctx.close()
   await open(true)
-  await verifyOffline('lite')
+  await verifyOffline('tiny')
   await click('#full')
   assert.equal(await text('#runText'), 'Connect to download')
   await ctx.setOffline(false)
@@ -187,7 +190,7 @@ async function verify() {
   await run('00037')
   await ctx.close()
   await open(true)
-  await click('#lite')
+  await click('#tiny')
   await run('00037')
   await click('#full')
   await run('00037')

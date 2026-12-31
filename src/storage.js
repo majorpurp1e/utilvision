@@ -1,6 +1,6 @@
 const CACHE = 'uv-verified-v2'
 const key = (file) => location.origin + '/.asset/' + file.sha
-export const profiles = ['lite', 'full']
+export const profiles = ['tiny', 'full']
 let release
 export const formatSize = (n) => (n / (1024 * 1024)).toFixed(1) + ' MiB'
 export const version = () => release.id
@@ -72,6 +72,14 @@ function proof(model) {
 export async function confirm(model) {
   const cache = await caches.open(CACHE)
   await cache.put(proof(model), new Response('ok'))
+  // Retire the previous version only after a real local scan has succeeded.
+  if (model === 'tiny') await cache.delete(key({ sha: release.previousLite }))
+  for (const request of await cache.keys()) {
+    const path = new URL(request.url).pathname
+    const oldProof = model === 'tiny' && path.startsWith('/.checked/lite/')
+    const staleProof = path.startsWith('/.checked/' + model + '/') && request.url !== proof(model)
+    if (oldProof || staleProof) await cache.delete(request)
+  }
 }
 export async function status() {
   const cache = await caches.open(CACHE)

@@ -25,6 +25,24 @@ test('all published assets match the embedded offline manifest', () => {
   assert.equal(Object.keys(release.files).filter((p) => p.startsWith('/examples/')).length, 4)
   assert.equal(Object.keys(release.files).filter((p) => p.startsWith('/weights/')).length, 3)
 })
+test('only Tiny and Full are offered, with matching sizes and pinned downloads', () => {
+  const weights = Object.keys(release.files).filter((p) => p.startsWith('/weights/')).sort()
+  assert.deepEqual(weights, ['/weights/display.onnx', '/weights/full.onnx', '/weights/tiny.onnx'])
+  const page = read('about.html').toString()
+  const form = read('index.html').toString()
+  assert.deepEqual([...form.matchAll(/data-model="(\w+)"/g)].map((m) => m[1]), ['tiny', 'full'])
+  assert.doesNotMatch(page, /lite\.onnx/i)
+  for (const path of weights) {
+    const url = '/resolve/' + release.revision + '/v' + release.version + '/' + path.split('/').pop()
+    assert.ok(page.includes(url + '?download=true'), url)
+  }
+  const { detector, Lite, Tiny } = JSON.parse(read('src/benchmark.json')).modelBytes
+  assert.equal(detector, release.files['/weights/display.onnx'].size)
+  assert.equal(Tiny, release.files['/weights/tiny.onnx'].size)
+  const previous = read('weights/lite.onnx')
+  assert.equal(Lite, previous.length)
+  assert.equal(createHash('sha256').update(previous).digest('hex'), release.previousLite)
+})
 test('every chart keeps unread cases in the same denominator', () => {
   const data = JSON.parse(read('src/benchmark.json'))
   for (const [, numeric, exact, wrong, unread, background] of data.crops.concat(data.readers)) {

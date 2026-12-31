@@ -12,7 +12,7 @@ const examples = [
 const [photo, video, run] = [$('preview'), $('video'), $('run')]
 const downloadIcon = run.querySelector('svg')
 const nameOf = (k) => title(k)
-let model = 'lite',
+let model = 'tiny',
   saved,
   source = examples[0],
   worker,
@@ -69,8 +69,8 @@ function refresh() {
         : 'Offline'
   $('statusBtn').classList.toggle('online', !!ready)
   $('modelDetail').textContent =
-    model === 'lite' ? 'Smaller download for everyday scans.' : 'Our strongest model on development photos.'
-  $('size').textContent = ready ? 'Saved · v2.0' : info ? formatSize(info.bytes) : ''
+    model === 'tiny' ? 'Compact reader for everyday scans.' : 'Our strongest model on development photos.'
+  $('size').textContent = ready ? 'Saved · v2.1' : info ? formatSize(info.bytes) : ''
   $('runText').textContent = !info
     ? 'Preparing…'
     : cancel
@@ -214,7 +214,7 @@ function show(data, image) {
     (data.confidence < 0.9 || data.route === 'confirmed_digits' || (example && example[2] !== reading))
   $('reading').textContent = reading || '—'
   $('copy').disabled = !reading
-  $('resultModel').textContent = nameOf(data.model) + ' · v2.0'
+  $('resultModel').textContent = nameOf(data.model) + ' · v2.1'
   $('resultTitle').textContent = reading
     ? uncertain
       ? 'Check reading'
@@ -286,6 +286,17 @@ async function scan() {
     }
   }
 }
+async function verifyReader() {
+  await activate()
+  const fixture = new Image()
+  fixture.src = '/examples/round.png'
+  await fixture.decode()
+  const canvas = getImage(fixture)
+  const image = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height)
+  const check = await request({ type: 'scan', image })
+  if (check.reading !== examples[0][2])
+    throw Error('This browser failed the example check. Try another browser.')
+}
 async function install() {
   const controller = new AbortController()
   cancel = controller
@@ -304,15 +315,7 @@ async function install() {
     )
     message('Checking the reader on this device…')
     controller.signal.throwIfAborted()
-    await activate()
-    const fixture = new Image()
-    fixture.src = '/examples/round.png'
-    await fixture.decode()
-    const canvas = getImage(fixture)
-    const image = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height)
-    const check = await request({ type: 'scan', image })
-    if (check.reading !== examples[0][2])
-      throw Error('This browser failed the example check. Try another browser.')
+    await verifyReader()
     controller.signal.throwIfAborted()
     await confirm(model)
     navigator.storage?.persist?.().catch(() => false)
@@ -555,13 +558,26 @@ window.addEventListener('offline', () => {
 })
 async function init() {
   try {
-    saved = await connect()
+    const local = await connect()
     const last = memory.read()
-    const preferred = profiles.includes(last) ? last : 'lite'
+    const preferred = profiles.includes(last) ? last : 'tiny'
+    // Recheck updated, fully cached graphs offline. The active reader is loaded last.
+    for (const p of [...profiles.filter((p) => p !== preferred), preferred]) {
+      if (local[p].ready || local[p].bytes !== 0) continue
+      model = p
+      message('Checking saved ' + nameOf(p) + ' on this device…')
+      try {
+        await verifyReader()
+        await confirm(p)
+      } catch {
+        closeEngine()
+      }
+    }
+    saved = await status()
     choose(
       saved[preferred].ready
         ? preferred
-        : profiles.find((m) => saved[m].ready) || (saved[preferred].partial ? preferred : 'lite')
+        : profiles.find((m) => saved[m].ready) || (saved[preferred].partial ? preferred : 'tiny')
     )
   } catch (err) {
     warn(err.message)

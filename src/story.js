@@ -71,4 +71,25 @@ for (const key of ['crops', 'readers']) {
   }
   chart.parentNode.append(detail)
 }
+const { detector, Lite, Tiny } = data.modelBytes
+const total = detector + Lite
+const mb = (bytes) => (bytes / 1e6).toFixed(2) + ' MB'
+for (const [name, bytes] of [['Lite', Lite], ['Tiny', Tiny]]) {
+  const row = document.createElement('div')
+  row.className = 'plotRow'
+  const label = document.createElement('span')
+  label.textContent = name
+  const bar = document.createElement('div')
+  bar.setAttribute('role', 'img')
+  bar.setAttribute('aria-label', 'Detector ' + mb(detector) + ', reader ' + mb(bytes))
+  for (const size of [detector, bytes]) {
+    const part = document.createElement('i')
+    part.style.width = (100 * size) / total + '%'
+    bar.append(part)
+  }
+  const value = document.createElement('strong')
+  value.textContent = mb(detector + bytes)
+  row.append(label, bar, value)
+  $('sizes').append(row)
+}
 connect().catch(() => {})

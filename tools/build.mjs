@@ -90,8 +90,17 @@ for (const [k, hash] of Object.entries(hashes)) {
   if (files['/' + file].sha !== hash) throw Error('Unexpected model ' + k)
 }
 if (process.env.VERCEL === '1' || process.argv.includes('--verify-hub')) await verifyHub(files)
+// An already-open v2.0 tab can still request its own pinned file during the transition.
+// Keep it outside the current manifest, selector and offline downloads.
+const previousLite = '0da94021fb33310b53f471caa5133252e4523bb5cb05cc2060caa942971c9394'
+const legacy = readFileSync('compatibility/lite.onnx')
+if (digest(legacy) !== previousLite) throw Error('Unexpected v2.0 compatibility file')
+writeFileSync('dist/weights/lite.onnx', legacy)
 const worker = readFileSync('sw.js', 'utf8')
-const release = { id: digest(JSON.stringify(files) + worker + revision).slice(0, 12), revision, files }
+const release = {
+  id: digest(JSON.stringify(files) + worker + revision + previousLite).slice(0, 12),
+  version: '2.1', revision, previousLite, files
+}
 const json = JSON.stringify(release)
 writeFileSync('dist/release.json', json)
 writeFileSync('dist/sw.js', 'const release=' + json + '\n' + worker)

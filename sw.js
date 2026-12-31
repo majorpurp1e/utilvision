@@ -4,21 +4,41 @@ const ASSETS = 'uv-verified-v2'
 const engine = (path) => /^\/(weights|ort)\//.test(path)
 const key = (sha) => new URL('/.asset/' + sha, self.location.origin).href
 
+async function verified(path, meta) {
+  const response = await fetch(path, { cache: 'no-store', redirect: 'error' })
+  if (!response.ok) throw Error('Missing application file')
+  const bytes = await response.clone().arrayBuffer()
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  const sha = Array.from(new Uint8Array(digest), (v) => v.toString(16).padStart(2, '0')).join('')
+  if (bytes.byteLength !== meta.size || sha !== meta.sha) throw Error('Application update incomplete')
+  return response
+}
+
+// Preserve offline use across the v2.0 update. Only upgrade an installed Lite reader.
+// A failed transfer rejects the update and leaves the existing service worker in control.
+async function stageTiny() {
+  const cache = await caches.open(ASSETS)
+  const saved = (await cache.keys()).map((r) => new URL(r.url).pathname)
+  if (!saved.includes('/.asset/' + release.previousLite)) return
+  if (!saved.some((p) => p.startsWith('/.checked/lite/') && p.endsWith(release.previousLite))) return
+  const path = '/weights/tiny.onnx'
+  const file = release.files[path]
+  if (!saved.includes('/.asset/' + file.sha)) {
+    const response = await verified(path, file)
+    await cache.put(key(file.sha), response)
+  }
+}
+
 async function prepare() {
   const shell = await caches.open(SHELL)
   await Promise.all(
     Object.entries(release.files)
       .filter(([path]) => !engine(path))
       .map(async ([path, meta]) => {
-        const response = await fetch(path, { cache: 'no-store', redirect: 'error' })
-        if (!response.ok) throw Error('Missing application file')
-        const bytes = await response.clone().arrayBuffer()
-        const digest = await crypto.subtle.digest('SHA-256', bytes)
-        const sha = Array.from(new Uint8Array(digest), (v) => v.toString(16).padStart(2, '0')).join('')
-        if (sha !== meta.sha) throw Error('Application update incomplete')
-        await shell.put(path, response)
+        await shell.put(path, await verified(path, meta))
       })
   )
+  await stageTiny()
   await shell.put(
     '/release.json',
     new Response(JSON.stringify(release), { headers: { 'Content-Type': 'application/json' } })

@@ -509,12 +509,12 @@ dialog {
 #manage {
   margin-right: -8px;
 }
-#models {
+#models[role='group'] {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 11px;
 }
-#models button {
+#models[role='group'] button {
   border-radius: 13px;
   position: relative;
   padding: 13px 15px;
@@ -522,7 +522,7 @@ dialog {
   gap: 3px;
   align-items: flex-start;
 }
-#models button:after {
+#models[role='group'] button:after {
   content: '';
   width: 14px;
   height: 14px;
@@ -532,26 +532,26 @@ dialog {
   top: 18px;
   border: 1.5px solid #b2bfb6;
 }
-#models [aria-pressed='true'] {
+#models[role='group'] [aria-pressed='true'] {
   color: #114d3d;
   border-color: #1c7156;
   box-shadow: 0 0 0 1px #1c7156 inset;
   background: #eff9f1;
 }
-#models [aria-pressed='true']:after {
+#models[role='group'] [aria-pressed='true']:after {
   background: var(--green);
   border-color: var(--green);
   box-shadow: inset 0 0 0 3px #fff;
 }
-#models span {
+#models[role='group'] span {
   font: 650 19px var(--head);
   letter-spacing: -0.4px;
 }
-#models small {
+#models[role='group'] small {
   font-size: 12px;
   font-weight: 550;
 }
-#models button[aria-pressed='false'] small {
+#models[role='group'] button[aria-pressed='false'] small {
   color: var(--muted);
 }
 .modelInfo {
@@ -948,7 +948,7 @@ dialog p {
   .panel > .row {
     margin: 0 0 10px;
   }
-  #models button {
+  #models[role='group'] button {
     padding: 11px 12px;
   }
   .modelInfo {

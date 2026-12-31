@@ -6,41 +6,45 @@ UtilVision pairs a display detector with one of two digit readers. The entire pi
 
 ## Try it offline
 
-1. Open [the reader](https://utilvision.vercel.app/) in a browser with site storage enabled. Choose **Download Lite**. Wait for **Ready offline**.
+1. Open [the reader](https://utilvision.vercel.app/) in a browser with site storage enabled. Choose **Download Tiny**. Wait for **Ready offline**.
 2. Close the tab, disconnect and reopen the same address in that browser profile. On a phone you can add the reader to the home screen. Open it and check the saved model there before disconnecting.
 3. Take a photo, choose a local file or tap a built-in example. **Live camera** repeats the scan until you stop it or leave the tab. Allow camera access only when prompted.
-4. Compare **Indoor LCD** with both readers. Lite can insert a decimal that Full omits. **Breaker box** illustrates a case where the reader should return no value.
+4. Compare **Indoor LCD** with both readers. Tiny can insert a decimal that Full omits. **Breaker box** illustrates a case where the reader should return no value.
 
 Photos and predictions stay in memory on this device. The app has no upload endpoint or analytics. Clearing site data removes saved models. The browser can also evict them when storage is low. Use **Manage downloads** to check status, repair or remove a model.
 
+Already have Lite? Open the app online to let the update finish, close all UtilVision tabs and reopen it. The updater fetches only the new reader weights for a verified Lite installation and reuses the detector and runtime. The app tests Tiny on a local example before retiring Lite. An existing Full installation stays available.
+
 ## Models
 
-| Version 2.0 | Download after app setup | First offline scan | Repeat scan, median of five |
+| Version 2.1 | Download after app setup | First offline scan | Repeat scan, median of five |
 | --- | ---: | ---: | ---: |
-| **Lite** · recommended | 23.2 MiB | 1.58 s | 0.76 s |
-| **Full** · model soup | 75.1 MiB | 2.45 s | 1.49 s |
+| **Tiny** · recommended | 19.6 MiB | 1.74 s | 0.75 s |
+| **Full** · model soup | 75.1 MiB | 2.49 s | 1.51 s |
 
-Sizes include the shared detector and runtime, counted once per standalone installation. The app and four examples add about 4 MiB. After Lite, Full adds only its reader weights. Timings are from one offline restart per model on an AMD Ryzen 7 6800H, Windows, headless Chrome 159, two WebAssembly threads. Each scan used the round meter example. First scan includes model initialization. Device and image complexity affect latency. Physical phone timings have yet to be measured.
+Sizes include the shared detector and runtime, counted once per standalone installation. The app and four examples add about 4 MiB. After Tiny, Full adds only its reader weights. Timings are from one offline restart per model on an AMD Ryzen 7 6800H, Windows, headless Chrome 159, two WebAssembly threads. Each scan used the round meter example. First scan includes model initialization. Device and image complexity affect latency. Physical phone timings have yet to be measured.
 
-The [versioned Hugging Face files](https://huggingface.co/majorpurple/utilvision-onnx/tree/825c261d85de5992bb20927c10b1537a00d3ff52/v2.0) match the graphs in [weights](weights/). The [release manifest](https://utilvision.vercel.app/release.json) includes the model revision, SHA-256 digests and byte sizes. The [original three graphs](https://huggingface.co/majorpurple/utilvision-onnx/tree/71296678e4f3140fe103b5061ab8532a232596a1) remain available for older integrations.
+[Tiny](https://utilvision.vercel.app/about.html#tiny) uses the same PP-OCRv4 Mobile checkpoint as [v2.0 Lite](https://huggingface.co/majorpurple/utilvision-onnx/tree/825c261d85de5992bb20927c10b1537a00d3ff52/v2.0). Its large weights are stored in FP16 and converted to FP32 for inference. The reader file shrank from 7.61 MB to 3.86 MB. With the shared detector, the model download fell from 13.04 MB to 9.29 MB.
+
+The [versioned Hugging Face files](https://huggingface.co/majorpurple/utilvision-onnx/tree/b1fbcdd526adf2080005b8f1bbe522dc6f5fd7df/v2.1) match the graphs in [weights](weights/). The [release manifest](https://utilvision.vercel.app/release.json) includes the model revision, SHA-256 digests and byte sizes. The [original three graphs](https://huggingface.co/majorpurple/utilvision-onnx/tree/71296678e4f3140fe103b5061ab8532a232596a1) remain available for older integrations.
 
 ## From pixels to digits
 
 1. [Pixel transforms](src/pixels.js) orient, letterbox and scale a photo for a two-class 640 × 640 detector.
 2. [Crop selection](src/pipeline.js) pairs the display and digit row. It checks other views when needed and masks a neighboring register code when the row boundary is clear. Unsupported pairs produce a blank result.
-3. [The inference worker](src/inference.worker.js) runs one reader on the 96 × 320 crop. Lite uses a mobile recognizer. Full is a 50/50 weight average of two compatible readers, WS3 and FA, evaluated as one model. Greedy CTC decoding preserves leading zeros and decimal points. Empty strings, malformed values, fewer than three digits and low average scores are rejected.
+3. [The inference worker](src/inference.worker.js) runs one reader on the 96 × 320 crop. Full is a 50/50 weight average of two compatible PP-OCRv6 Medium readers, WS3 and FA, evaluated as one model. Greedy CTC decoding preserves leading zeros and decimal points. Empty strings, malformed values, fewer than three digits and low average scores are rejected.
 4. [Offline setup](src/storage.js) checks the selected files and a reference inference. [The service worker](sw.js) saves the versioned app, runtime and examples locally. A new shell must pass its integrity checks before it can take over. Switching profiles shares the detector and runtime.
 
 ## Development results
 
 | Reader | Numeric match | Exact match | Wrong value | Unread | Background readings |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Lite | 149 / 168 | 145 / 168 | 18 | 1 | 0 / 72 |
+| Tiny | 149 / 168 | 145 / 168 | 18 | 1 | 0 / 72 |
 | Full | 157 / 168 | 155 / 168 | 10 | 1 | 0 / 72 |
 
 We used these 168 meter photos and 72 backgrounds to refine the pipeline and compare models. Unread cases count in the denominator. Numeric matching allows equivalent formatting. Exact matching requires every character to match. Results describe this development set. [View the aggregate comparisons](src/benchmark.json).
 
-For each reader, the browser reproduced the native text and reading decisions on all 240 development images. We separately tested the four packaged examples against the reference pipeline. Always check the register, units, decimal point and display before using a value. This reader cannot validate a bill.
+Tiny reproduced Lite’s readings and blank results on all 240 inputs in a Chrome replay. In a separate close-up comparison, Lite read one more value correctly. We separately tested the four packaged examples against the reference pipeline. Always check the register, units, decimal point and display before using a value. This reader cannot validate a bill.
 
 ## Run locally
 

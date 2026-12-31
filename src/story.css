@@ -220,6 +220,41 @@
 .plotRow:last-child {
   font-weight: 700;
 }
+#sizes {
+  margin-bottom: 14px;
+}
+#sizes .plotRow {
+  grid-template-columns: 40px 1fr 78px;
+}
+#sizes .plotRow div {
+  display: flex;
+  overflow: hidden;
+}
+#sizes .plotRow i {
+  border-radius: 0;
+  background: #107856;
+}
+#sizes .plotRow i:first-child,
+.sizeKey span:first-child::before {
+  background: #87bca6;
+}
+.sizeKey {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 20px;
+}
+.sizeKey span::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: #107856;
+}
 .plot .insight {
   font-weight: 630;
   color: var(--pine);

@@ -23,7 +23,7 @@ function forward(net, shape) {
 
 async function handle({ type, model, image }) {
   if (type === 'load') {
-    if (!['full', 'lite'].includes(model)) throw Error('Unknown model')
+    if (!['full', 'tiny'].includes(model)) throw Error('Unknown model')
     detector ??= await session('display')
     if (model !== profile) {
       if (reader) await reader.release()
